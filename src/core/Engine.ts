@@ -65,6 +65,7 @@ export class Engine {
   private dpadState = { forward: false, backward: false, left: false, right: false };
   private walkTarget: THREE.Vector2 | null = null;
   private isDraggingWalk: boolean = false;
+  private activeLookPointerId: number | null = null;
   private dragStartPos = { x: 0, y: 0 };
   private dragMoved: boolean = false;
   private lastTickTime: number = 0;
@@ -215,19 +216,28 @@ export class Engine {
 
   private bindEvents() {
     const el = this.renderer.domElement;
+    el.style.touchAction = 'none';
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
 
     el.addEventListener('pointerdown', (e) => {
-      if (this.viewMode !== 'walkthrough') return;
+      if (this.viewMode !== 'walkthrough' || this.activeLookPointerId !== null) return;
+      this.activeLookPointerId = e.pointerId;
       this.isDraggingWalk = true;
       this.dragMoved = false;
       this.dragStartPos = { x: e.clientX, y: e.clientY };
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (this.viewMode !== 'walkthrough' || !this.isDraggingWalk || this.isWalkEntryAnimating) return;
+      if (
+        this.viewMode !== 'walkthrough' ||
+        !this.isDraggingWalk ||
+        e.pointerId !== this.activeLookPointerId ||
+        this.isWalkEntryAnimating
+      ) {
+        return;
+      }
       const dx = e.clientX - this.dragStartPos.x;
       const dy = e.clientY - this.dragStartPos.y;
       if (Math.hypot(dx, dy) > 4) {
@@ -240,14 +250,22 @@ export class Engine {
       this.applyWalkCameraRotation();
     });
 
-    window.addEventListener('pointerup', (e) => {
-      if (this.viewMode === 'walkthrough' && this.isDraggingWalk) {
+    const endWalkLook = (e: PointerEvent, allowFloorClick: boolean) => {
+      if (
+        this.viewMode === 'walkthrough' &&
+        this.isDraggingWalk &&
+        e.pointerId === this.activeLookPointerId
+      ) {
         this.isDraggingWalk = false;
-        if (!this.dragMoved && !this.isWalkEntryAnimating && e.target === el) {
+        this.activeLookPointerId = null;
+        if (allowFloorClick && !this.dragMoved && !this.isWalkEntryAnimating && e.target === el) {
           this.handleWalkFloorClick(e.clientX, e.clientY);
         }
       }
-    });
+    };
+
+    window.addEventListener('pointerup', (e) => endWalkLook(e, true));
+    window.addEventListener('pointercancel', (e) => endWalkLook(e, false));
   }
 
   private handleWalkFloorClick(clientX: number, clientY: number) {
@@ -335,6 +353,8 @@ export class Engine {
     this.scene.fog = new THREE.FogExp2(0x050a14, 0.004);
     this.controls.enabled = false;
     this.walkTarget = null;
+    this.activeLookPointerId = null;
+    this.isDraggingWalk = false;
     this.pressedKeys.clear();
 
     const seq = this.walkthroughDeck.getEntranceSequence();
@@ -401,6 +421,8 @@ export class Engine {
   public exitWalkthrough() {
     this.isWalkEntryAnimating = false;
     this.walkTarget = null;
+    this.activeLookPointerId = null;
+    this.isDraggingWalk = false;
     this.pressedKeys.clear();
     this.dpadState = { forward: false, backward: false, left: false, right: false };
     this.walkthroughDeck.group.visible = false;

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Mouse, Move, ZoomIn, Loader2 } from 'lucide-react';
+import { Mouse, Move, ZoomIn, Loader2, Compass } from 'lucide-react';
 import { Engine, EngineViewMode, WalkthroughState } from './core/Engine';
 import { HUDOverlay } from './components/HUDOverlay';
 import { Navigation } from './components/Navigation';
@@ -69,6 +69,7 @@ export default function App() {
 
   const [hotspots, setHotspots] = useState<HotspotCoordinate[]>([]);
   const [isConceptModalOpen, setIsConceptModalOpen] = useState<boolean>(false);
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
   const [conceptOverlayEnabled, setConceptOverlayEnabled] = useState<boolean>(
     DEFAULT_SITE_CONFIG.exterior.enableConceptOverlay
   );
@@ -119,6 +120,7 @@ export default function App() {
   // Room selection handler
   const handleSelectRoom = useCallback((key: string) => {
     setSelectedRoomKey(key);
+    setIsMobileNavOpen(false);
     if (engineRef.current) {
       engineRef.current.selectRoom(key);
     }
@@ -127,6 +129,7 @@ export default function App() {
   // Enter Walkthrough through Kıç Entrance Door
   const handleEnterWalkthrough = useCallback(() => {
     setSelectedRoomKey(null);
+    setIsMobileNavOpen(false);
     setViewMode('walkthrough');
     if (engineRef.current) {
       engineRef.current.enterWalkthroughFromDoor();
@@ -275,7 +278,7 @@ export default function App() {
 
   if (isConfigLoading) {
     return (
-      <div className="h-screen w-screen bg-[#090d16] text-slate-200 flex flex-col items-center justify-center gap-3 font-mono text-xs">
+      <div className="h-[100dvh] w-full bg-[#090d16] text-slate-200 flex flex-col items-center justify-center gap-3 font-mono text-xs">
         <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
         <span>KAMPÜS YAPILANDIRMASI YÜKLENİYOR...</span>
       </div>
@@ -311,9 +314,11 @@ export default function App() {
     siteConfig.hosting.assetBaseUrl
   );
 
+  const visibleRoomsCount = Object.values(siteConfig.rooms).filter((r) => r.visible !== false).length;
+
   return (
     <div
-      className={`bg-sci-fi-grid h-screen w-screen flex flex-col overflow-hidden select-none transition-colors duration-300 ${
+      className={`bg-sci-fi-grid h-[100dvh] w-full flex flex-col overflow-hidden select-none transition-colors duration-300 ${
         isLight ? 'light-theme bg-slate-50 text-slate-900' : 'bg-[#090d16] text-slate-100'
       }`}
     >
@@ -340,7 +345,7 @@ export default function App() {
         <div
           ref={canvasContainerRef}
           id="canvas-container"
-          className="absolute inset-0 z-0 cursor-grab active:cursor-grabbing"
+          className="absolute inset-0 z-0 cursor-grab active:cursor-grabbing touch-none"
         />
 
         {/* Dynamic Floating Labels Container (Exterior Mode) */}
@@ -351,12 +356,13 @@ export default function App() {
             theme={theme}
             selectedRoomKey={selectedRoomKey}
             onSelectRoom={handleSelectRoom}
+            hideOnMobile={Boolean(selectedRoom) || isMobileNavOpen}
           />
         )}
 
-        {/* Left Sector List (Exterior Mode) */}
+        {/* Desktop Left Sector List (Exterior Mode) */}
         {viewMode === 'exterior' && (
-          <div className="absolute top-4 sm:top-6 left-4 sm:left-6 z-20 flex flex-col gap-3 pointer-events-auto">
+          <div className="hidden md:flex absolute top-6 left-6 z-20 flex-col gap-3 pointer-events-auto">
             <Navigation
               rooms={siteConfig.rooms}
               theme={theme}
@@ -368,9 +374,45 @@ export default function App() {
           </div>
         )}
 
-        {/* Right HUD Panel - Room Details (Exterior Mode) */}
+        {/* Mobile Floating Rooms Trigger & Bottom Drawer (Exterior Mode) */}
+        {viewMode === 'exterior' && !isMobileNavOpen && !selectedRoom && (
+          <button
+            id="mobileRoomsBtn"
+            type="button"
+            onClick={() => setIsMobileNavOpen(true)}
+            className={`md:hidden absolute bottom-[max(0.875rem,env(safe-area-inset-bottom))] left-3 z-20 px-3.5 py-2 rounded-full hud-panel text-xs font-semibold flex items-center gap-2 cursor-pointer pointer-events-auto ${
+              isLight ? 'text-slate-800' : 'text-slate-100'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5 text-sky-400" />
+            <span>Bölümler ({visibleRoomsCount})</span>
+          </button>
+        )}
+
+        {viewMode === 'exterior' && isMobileNavOpen && (
+          <div className="md:hidden">
+            <div
+              className="absolute inset-0 bg-slate-950/50 backdrop-blur-[2px] z-30 pointer-events-auto"
+              onClick={() => setIsMobileNavOpen(false)}
+            />
+            <div className="absolute inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 pointer-events-auto">
+              <Navigation
+                className="w-full"
+                rooms={siteConfig.rooms}
+                theme={theme}
+                selectedRoomKey={selectedRoomKey}
+                onSelectRoom={handleSelectRoom}
+                conceptOverlayEnabled={conceptOverlayEnabled}
+                onToggleConceptOverlay={handleToggleConceptOverlay}
+                onCloseMobile={() => setIsMobileNavOpen(false)}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Right HUD Panel / Mobile Bottom Sheet - Room Details (Exterior Mode) */}
         {selectedRoom && viewMode === 'exterior' && (
-          <div className="absolute top-4 sm:top-6 right-4 sm:right-6 bottom-4 sm:bottom-6 z-30 pointer-events-auto">
+          <div className="absolute inset-x-2.5 bottom-[max(0.625rem,env(safe-area-inset-bottom))] md:inset-x-auto md:top-6 md:right-6 md:bottom-6 z-30 pointer-events-auto flex items-end md:items-start">
             <InfoCard
               room={selectedRoom}
               assetBaseUrl={siteConfig.hosting.assetBaseUrl}
@@ -404,11 +446,11 @@ export default function App() {
           />
         )}
 
-        {/* Footer HUD Controls Help (Exterior Mode) */}
+        {/* Footer HUD Controls Help (Exterior Mode, Desktop only) */}
         {viewMode === 'exterior' && (
           <div
             className={`absolute bottom-3 left-4 sm:left-6 z-20 text-[11px] items-center gap-3 sm:gap-4 px-3 py-1.5 rounded-lg border backdrop-blur-md pointer-events-none transition-colors ${
-              selectedRoom ? 'hidden xl:flex' : 'flex'
+              selectedRoom ? 'hidden xl:flex' : 'hidden md:flex'
             } ${
               isLight
                 ? 'bg-white/90 text-slate-600 border-slate-200 shadow-xs'

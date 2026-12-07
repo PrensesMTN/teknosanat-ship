@@ -1,11 +1,19 @@
 @import "tailwindcss";
 
 @layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     background-color: #090d16;
     color: #f1f5f9;
-    overflow: hidden;
     user-select: none;
     -webkit-font-smoothing: antialiased;
   }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, ArrowLeft, ShieldCheck, AlertCircle, Rocket, ShieldAlert, KeyRound } from 'lucide-react';
+import { Lock, ArrowLeft, ShieldCheck, AlertCircle, Rocket, KeyRound } from 'lucide-react';
 import { hashPasswordSalted, verifyPasswordHash } from '../utils/crypto';
 
 interface DashboardAuthProps {
@@ -95,7 +95,7 @@ export const DashboardAuth: React.FC<DashboardAuthProps> = ({
   };
 
   return (
-    <div className="h-screen w-screen bg-[#090d16] text-slate-100 flex items-center justify-center p-4 select-text overflow-y-auto bg-sci-fi-grid">
+    <div className="min-h-[100dvh] w-full bg-[#090d16] text-slate-100 flex items-center justify-center py-6 px-4 select-text overflow-y-auto bg-sci-fi-grid">
       <div className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900/95 backdrop-blur-xl p-6 sm:p-8 shadow-2xl">
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
@@ -122,21 +122,23 @@ export const DashboardAuth: React.FC<DashboardAuthProps> = ({
         {/* Case 1: No hash configured on public/non-localhost domain -> Locked */}
         {!effectiveHash && !isLocalhost && (
           <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-amber-950/50 border border-amber-500/30 text-xs text-amber-100 space-y-2 leading-relaxed">
-              <div className="flex items-center gap-2 font-semibold text-amber-300">
-                <ShieldAlert className="w-4 h-4 shrink-0" />
-                <span>Yönetim Paneli Güvenlik Nedeniyle Kilitli</span>
+            <div className="p-4 rounded-xl bg-slate-950/70 border border-white/10 text-xs text-slate-300 space-y-2 leading-relaxed">
+              <div className="flex items-center gap-2 font-semibold text-white">
+                <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                <span>Yetkili Erişimi Kapalı</span>
               </div>
-              <p>
-                Bu yayında henüz bir yönetici şifre özeti tanımlanmamış. Yetkisiz erişimi engellemek için dış
-                domainlerde ilk kurulum devre dışıdır.
-              </p>
-              <p className="text-amber-200/85">
-                Yerelde <code>npm run hash-password</code> çalıştırıp üretilen özeti{' '}
-                <code>VITE_ADMIN_PASSWORD_HASH</code> ortam değişkenine veya{' '}
-                <code>config/site-config.json</code> dosyasına ekleyin.
+              <p className="text-slate-400">
+                Bu yönetim paneli yalnızca yetkili sistem yöneticilerinin erişimine açıktır.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={onBackToViewer}
+              className="w-full py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-white font-semibold text-xs transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>3D Gemiye Dön</span>
+            </button>
           </div>
         )}
 
@@ -148,7 +150,7 @@ export const DashboardAuth: React.FC<DashboardAuthProps> = ({
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>İlk Kurulum — Yönetici Şifresi Belirleyin</span>
               </div>
-              Repoda varsayılan şifre tutulmaz. Yalnızca yerel geliştirme ortamında ilk şifrenizi belirleyebilirsiniz.
+              Yerel geliştirme ortamında ilk yönetici şifrenizi belirleyin.
             </div>
 
             <div>

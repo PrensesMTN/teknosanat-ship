@@ -52,7 +52,7 @@ export const ScanViewerOverlay: React.FC<ScanViewerOverlayProps> = ({
       )}
 
       {/* Top Info Banner */}
-      <div className="relative z-10 p-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <div className="relative z-10 pt-[max(0.75rem,env(safe-area-inset-top))] px-3 sm:px-4 pb-2 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="px-4 py-2 rounded-xl hud-panel flex items-center gap-3 pointer-events-auto">
           <Scan className="w-4 h-4 text-sky-400 shrink-0" />
           <div>
@@ -100,7 +100,7 @@ export const ScanViewerOverlay: React.FC<ScanViewerOverlayProps> = ({
       </div>
 
       {/* Bottom Action Bar */}
-      <div className="relative z-10 pb-6 px-4 flex flex-wrap items-center justify-center gap-3 pointer-events-auto">
+      <div className="relative z-10 pb-[max(1rem,env(safe-area-inset-bottom))] px-3 sm:px-4 pt-2 flex flex-wrap items-center justify-center gap-2.5 pointer-events-auto">
         <button
           type="button"
           onClick={onReturnToWalkthrough}

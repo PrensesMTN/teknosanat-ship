@@ -21,6 +21,7 @@ interface RoomHotspotsProps {
   theme?: ThemeMode;
   selectedRoomKey: string | null;
   onSelectRoom: (key: string) => void;
+  hideOnMobile?: boolean;
 }
 
 const BADGE_ICONS: Record<string, React.ReactNode> = {
@@ -42,11 +43,15 @@ export const RoomHotspots: React.FC<RoomHotspotsProps> = ({
   theme = 'dark',
   selectedRoomKey,
   onSelectRoom,
+  hideOnMobile = false,
 }) => {
   const isLight = theme === 'light';
 
   return (
-    <div id="room-labels-container" className="absolute inset-0 pointer-events-none z-20">
+    <div
+      id="room-labels-container"
+      className={`absolute inset-0 pointer-events-none z-20 ${hideOnMobile ? 'hidden md:block' : ''}`}
+    >
       {hotspots.map((hs) => {
         if (!hs.visible) return null;
         const room = rooms[hs.key];
@@ -64,7 +69,7 @@ export const RoomHotspots: React.FC<RoomHotspotsProps> = ({
               left: `${hs.x}px`,
               top: `${hs.y}px`,
             }}
-            className={`room-marker flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md text-[11px] font-medium transition-all shadow-md ${
+            className={`room-marker flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full border backdrop-blur-md text-[10px] sm:text-[11px] font-medium transition-all shadow-md ${
               isLight
                 ? isSelected
                   ? 'bg-sky-600 border-sky-700 text-white scale-105 z-30'

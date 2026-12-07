@@ -64,11 +64,11 @@ export const InfoCard: React.FC<InfoCardProps> = ({
   return (
     <aside
       id="infoPanel"
-      className="w-80 sm:w-96 max-h-[85vh] hud-panel p-5 rounded-2xl flex flex-col pointer-events-auto overflow-hidden"
+      className="w-full md:w-96 max-h-[50dvh] md:max-h-[85dvh] hud-panel p-3.5 sm:p-5 rounded-2xl flex flex-col pointer-events-auto overflow-hidden"
     >
       {/* Header */}
       <div
-        className={`flex items-start justify-between pb-3.5 border-b ${
+        className={`flex items-start justify-between pb-2.5 sm:pb-3.5 border-b ${
           isLight ? 'border-slate-200' : 'border-white/10'
         }`}
       >
@@ -116,7 +116,7 @@ export const InfoCard: React.FC<InfoCardProps> = ({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto py-4 space-y-4 text-xs">
+      <div className="flex-1 overflow-y-auto py-3 sm:py-4 space-y-3 sm:space-y-4 text-xs">
         {/* Telemetry Row */}
         <div
           className={`grid grid-cols-3 gap-2 p-3 rounded-xl border text-center ${

@@ -13,6 +13,7 @@ import {
   GraduationCap,
   Layers,
   Crown,
+  X,
 } from 'lucide-react';
 import { RoomData, ThemeMode } from '../types';
 import { formatHexColor } from '../utils/color';
@@ -24,6 +25,8 @@ interface NavigationProps {
   onSelectRoom: (key: string) => void;
   conceptOverlayEnabled?: boolean;
   onToggleConceptOverlay?: () => void;
+  className?: string;
+  onCloseMobile?: () => void;
 }
 
 const BADGE_ICONS: Record<string, React.ReactNode> = {
@@ -46,19 +49,33 @@ export const Navigation: React.FC<NavigationProps> = ({
   onSelectRoom,
   conceptOverlayEnabled = false,
   onToggleConceptOverlay,
+  className = 'w-60',
+  onCloseMobile,
 }) => {
   const isLight = theme === 'light';
 
   return (
-    <div className="flex flex-col gap-2.5 w-60">
+    <div className={`flex flex-col gap-2.5 ${className}`}>
       {/* Room Navigation List */}
-      <div className="hud-panel p-2.5 rounded-xl flex flex-col gap-1.5 max-h-[65vh] overflow-y-auto">
+      <div className="hud-panel p-2.5 rounded-xl flex flex-col gap-1.5 max-h-[60dvh] md:max-h-[65vh] overflow-y-auto">
         <div
-          className={`text-[11px] font-medium px-1.5 pb-1 border-b ${
+          className={`flex items-center justify-between text-[11px] font-medium px-1.5 pb-1 border-b ${
             isLight ? 'text-slate-500 border-slate-200' : 'text-slate-400 border-white/10'
           }`}
         >
-          Kampüs Bölümleri ({Object.values(rooms).filter((r) => r.visible !== false).length})
+          <span>Kampüs Bölümleri ({Object.values(rooms).filter((r) => r.visible !== false).length})</span>
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Menüyü Kapat"
+              className={`p-1 rounded-md transition cursor-pointer ${
+                isLight ? 'hover:bg-slate-200 text-slate-600' : 'hover:bg-white/10 text-slate-300'
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <div id="quickNavList" className="flex flex-col gap-0.5 text-xs">

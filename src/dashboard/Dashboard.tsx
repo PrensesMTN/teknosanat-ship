@@ -114,7 +114,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
     serverConfig.security.adminPasswordHash ||
     (isLocalhost ? config.security.adminPasswordHash : '');
 
-  if (!isAuthenticated) {
+  const canAccessDashboard = isAuthenticated && (Boolean(authoritativeHash) || isLocalhost);
+
+  if (!canAccessDashboard) {
     return (
       <DashboardAuth
         expectedPasswordHash={authoritativeHash}
@@ -135,7 +137,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }
 
   return (
-    <div className="h-screen w-screen bg-slate-950 text-slate-100 flex flex-col overflow-hidden select-text">
+    <div className="h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden select-text">
       {/* Top Bar */}
       <header className="shrink-0 border-b border-slate-800 bg-slate-900/95 backdrop-blur-md px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
