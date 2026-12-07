@@ -1,69 +1,191 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { ArrowLeft, Mouse, Move, ZoomIn } from 'lucide-react';
-import { Engine } from './core/Engine';
+import { Mouse, Move, ZoomIn, Loader2 } from 'lucide-react';
+import { Engine, EngineViewMode, WalkthroughState } from './core/Engine';
 import { HUDOverlay } from './components/HUDOverlay';
 import { Navigation } from './components/Navigation';
 import { InfoCard } from './components/InfoCard';
 import { RoomHotspots } from './components/RoomHotspots';
-import { ROOMS_DATA } from './config/roomsData';
-import { HotspotCoordinate, RenderMode, ThemeMode } from './types';
-import { audioEngine } from './utils/AudioEngine';
 import { ConceptModal } from './components/ConceptModal';
+import { WalkthroughHUD } from './components/WalkthroughHUD';
+import { ScanViewerOverlay } from './components/ScanViewerOverlay';
+import { Dashboard } from './dashboard/Dashboard';
+import { DEFAULT_SITE_CONFIG } from './config/defaultConfig';
+import { loadSiteConfig } from './services/configService';
+import { resolveAssetUrl } from './services/assetResolver';
+import { ScanLoadStatus } from './scene/InteriorManager';
+import { HotspotCoordinate, SiteConfig, ThemeMode } from './types';
+
+type AppRoute = 'viewer' | 'dashboard';
+
+function parseRouteFromHash(): AppRoute {
+  if (typeof window === 'undefined') return 'viewer';
+  return window.location.hash.toLowerCase().startsWith('#/dashboard') ? 'dashboard' : 'viewer';
+}
+
+function parseQueryOptions(): { isEmbed: boolean; themeOverride: ThemeMode | null } {
+  if (typeof window === 'undefined') return { isEmbed: false, themeOverride: null };
+  const params = new URLSearchParams(window.location.search);
+  const isEmbed = params.get('embed') === '1' || params.get('embed') === 'true';
+  const rawTheme = params.get('theme');
+  const themeOverride: ThemeMode | null =
+    rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : null;
+  return { isEmbed, themeOverride };
+}
 
 export default function App() {
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<Engine | null>(null);
 
+  const [{ isEmbed, themeOverride }] = useState(() => parseQueryOptions());
+  const [route, setRoute] = useState<AppRoute>(() => parseRouteFromHash());
+
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [serverConfig, setServerConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [hasDraft, setHasDraft] = useState<boolean>(false);
+  const [isConfigLoading, setIsConfigLoading] = useState<boolean>(true);
+
   const [selectedRoomKey, setSelectedRoomKey] = useState<string | null>(null);
-  const [renderMode, setRenderModeState] = useState<RenderMode>('3d');
-  const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('mothership_theme') as ThemeMode) || 'dark');
-  const [isInteriorView, setIsInteriorView] = useState<boolean>(false);
-  const [audioEnabled, setAudioEnabled] = useState<boolean>(false);
+  const [theme, setTheme] = useState<ThemeMode>(
+    () =>
+      themeOverride ||
+      (localStorage.getItem('mothership_theme') as ThemeMode) ||
+      DEFAULT_SITE_CONFIG.branding.defaultTheme
+  );
+  const [viewMode, setViewMode] = useState<EngineViewMode>('exterior');
+  const [walkState, setWalkState] = useState<WalkthroughState>({
+    x: 3.4,
+    z: -3.2,
+    yaw: Math.PI,
+    currentZoneKey: 'kic_corridor',
+    currentZoneLabel: 'KIÇ GİRİŞ KORİDORU',
+    isRoom: false,
+  });
+  const [scanStatus, setScanStatus] = useState<ScanLoadStatus>({
+    state: 'idle',
+    mode: 'procedural',
+    progress: 0,
+  });
+  const [pendingScanRoom, setPendingScanRoom] = useState<string | null>(null);
+
   const [hotspots, setHotspots] = useState<HotspotCoordinate[]>([]);
   const [isConceptModalOpen, setIsConceptModalOpen] = useState<boolean>(false);
-  const [conceptOverlayEnabled, setConceptOverlayEnabled] = useState<boolean>(true);
+  const [conceptOverlayEnabled, setConceptOverlayEnabled] = useState<boolean>(
+    DEFAULT_SITE_CONFIG.exterior.enableConceptOverlay
+  );
 
-  // Toggle Concept Overlay
-  const handleToggleConceptOverlay = () => {
-    audioEngine.playSound('switch');
-    if (engineRef.current) {
-      const next = engineRef.current.toggleConceptOverlay();
-      setConceptOverlayEnabled(next);
-    } else {
-      setConceptOverlayEnabled((prev) => !prev);
+  // Hash navigation listener
+  useEffect(() => {
+    const handleHashChange = () => {
+      setRoute(parseRouteFromHash());
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  // Load runtime config on startup
+  useEffect(() => {
+    let cancelled = false;
+    loadSiteConfig()
+      .then((loaded) => {
+        if (cancelled) return;
+        setSiteConfig(loaded.config);
+        setServerConfig(loaded.serverConfig);
+        setHasDraft(loaded.source === 'draft');
+        setConceptOverlayEnabled(loaded.config.exterior.enableConceptOverlay);
+        if (!themeOverride && !localStorage.getItem('mothership_theme')) {
+          setTheme(loaded.config.branding.defaultTheme || 'dark');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsConfigLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [themeOverride]);
+
+  // Keep document title synchronized
+  useEffect(() => {
+    if (siteConfig.branding.siteTitle) {
+      document.title = siteConfig.branding.siteTitle;
     }
-  };
+  }, [siteConfig.branding.siteTitle]);
+
+  const navigateTo = useCallback((target: AppRoute) => {
+    window.location.hash = target === 'dashboard' ? '#/dashboard' : '#/';
+    setRoute(target);
+  }, []);
 
   // Room selection handler
   const handleSelectRoom = useCallback((key: string) => {
     setSelectedRoomKey(key);
-    audioEngine.playSound('click');
     if (engineRef.current) {
       engineRef.current.selectRoom(key);
     }
   }, []);
 
-  // Initialize Three.js Engine
-  useEffect(() => {
-    if (!canvasContainerRef.current) return;
+  // Enter Walkthrough through Kıç Entrance Door
+  const handleEnterWalkthrough = useCallback(() => {
+    setSelectedRoomKey(null);
+    setViewMode('walkthrough');
+    if (engineRef.current) {
+      engineRef.current.enterWalkthroughFromDoor();
+    }
+  }, []);
 
-    const engine = new Engine(canvasContainerRef.current, {
+  const exteriorSignature = [
+    siteConfig.hosting.assetBaseUrl,
+    siteConfig.exterior.hullGlbUrl,
+    siteConfig.exterior.conceptImageUrl,
+    siteConfig.exterior.scale,
+  ].join('|');
+
+  // Initialize Three.js Engine when in viewer route and config is ready
+  useEffect(() => {
+    if (isConfigLoading || route !== 'viewer' || !canvasContainerRef.current) return;
+
+    const engine = new Engine(canvasContainerRef.current, siteConfig, {
       onRoomSelect: (key: string) => {
         handleSelectRoom(key);
       },
       onHotspotsUpdate: (coords: HotspotCoordinate[]) => {
         setHotspots(coords);
-      }
+      },
+      onWalkthroughStateChange: (nextWalk) => {
+        setWalkState(nextWalk);
+      },
+      onScanStatusChange: (nextStatus) => {
+        setScanStatus(nextStatus);
+      },
     });
 
     engine.setTheme(theme);
     engineRef.current = engine;
 
+    if (pendingScanRoom && siteConfig.rooms[pendingScanRoom]) {
+      setSelectedRoomKey(pendingScanRoom);
+      setViewMode('scan');
+      engine.enterRoomInterior(pendingScanRoom);
+      setPendingScanRoom(null);
+    } else {
+      setViewMode('exterior');
+    }
+
     return () => {
       engine.destroy();
       engineRef.current = null;
     };
-  }, [handleSelectRoom]);
+    // Re-init Three.js scene only when route/loading/exterior model URLs change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConfigLoading, route, exteriorSignature, handleSelectRoom, handleEnterWalkthrough]);
+
+  // Propagate live room/branding edits to an active Engine instance
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.updateConfig(siteConfig);
+      setConceptOverlayEnabled(siteConfig.exterior.enableConceptOverlay);
+    }
+  }, [siteConfig]);
 
   // Sync theme changes with Three.js Engine
   useEffect(() => {
@@ -72,6 +194,16 @@ export default function App() {
     }
   }, [theme]);
 
+  // Toggle Concept Overlay
+  const handleToggleConceptOverlay = () => {
+    if (engineRef.current) {
+      const next = engineRef.current.toggleConceptOverlay();
+      setConceptOverlayEnabled(next);
+    } else {
+      setConceptOverlayEnabled((prev) => !prev);
+    }
+  };
+
   // Toggle Dark / Light Theme
   const handleToggleTheme = () => {
     setTheme((prev) => {
@@ -79,49 +211,56 @@ export default function App() {
       localStorage.setItem('mothership_theme', next);
       return next;
     });
-    audioEngine.playSound('switch');
   };
 
   // Close Info Card
   const handleCloseInfo = () => {
-    audioEngine.playSound('close');
     setSelectedRoomKey(null);
     if (engineRef.current) {
       engineRef.current.selectRoom(null);
     }
   };
 
-  // Switch Render Mode (Blueprint vs 3D)
-  const handleSetRenderMode = (mode: RenderMode) => {
-    audioEngine.playSound('switch');
-    setRenderModeState(mode);
+  // Open Room Scan (from InfoCard or WalkthroughHUD)
+  const handleOpenRoomScan = (roomKey?: string) => {
+    const targetKey = roomKey || selectedRoomKey;
+    if (!targetKey || !siteConfig.rooms[targetKey]) return;
+    setSelectedRoomKey(targetKey);
+    setViewMode('scan');
+    setScanStatus({
+      state: 'idle',
+      mode: siteConfig.rooms[targetKey].scan?.mode || 'procedural',
+      progress: 0,
+    });
     if (engineRef.current) {
-      engineRef.current.setRenderMode(mode);
+      engineRef.current.enterRoomInterior(targetKey);
     }
   };
 
-  // Enter 3D Room Interior
-  const handleEnterInterior = () => {
-    if (!selectedRoomKey) return;
-    audioEngine.playSound('enter');
-    setIsInteriorView(true);
-    if (engineRef.current) {
-      engineRef.current.enterRoomInterior(selectedRoomKey);
+  // Exit Room Scan (back to Walkthrough or Exterior)
+  const handleExitScan = (returnToWalkthrough: boolean) => {
+    if (returnToWalkthrough) {
+      setViewMode('walkthrough');
+      if (engineRef.current) {
+        engineRef.current.exitRoomInterior(true);
+      }
+    } else {
+      setViewMode('exterior');
+      if (engineRef.current) {
+        engineRef.current.exitRoomInterior(false);
+      }
     }
   };
 
-  // Exit 3D Room Interior
-  const handleExitInterior = () => {
-    audioEngine.playSound('close');
-    setIsInteriorView(false);
+  const handleExitWalkthrough = () => {
+    setViewMode('exterior');
     if (engineRef.current) {
-      engineRef.current.exitRoomInterior();
+      engineRef.current.exitWalkthrough();
     }
   };
 
   // Reset Camera View
   const handleResetCamera = () => {
-    audioEngine.playSound('click');
     if (engineRef.current) {
       engineRef.current.resetCameraView();
     }
@@ -129,52 +268,85 @@ export default function App() {
 
   // Concept View Camera
   const handleConceptView = () => {
-    audioEngine.playSound('click');
     if (engineRef.current) {
       engineRef.current.setConceptProfileView();
     }
   };
 
-  // Audio Toggle
-  const handleToggleAudio = () => {
-    const nextState = audioEngine.toggle();
-    setAudioEnabled(nextState);
-  };
+  if (isConfigLoading) {
+    return (
+      <div className="h-screen w-screen bg-[#090d16] text-slate-200 flex flex-col items-center justify-center gap-3 font-mono text-xs">
+        <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
+        <span>KAMPÜS YAPILANDIRMASI YÜKLENİYOR...</span>
+      </div>
+    );
+  }
 
-  const selectedRoom = selectedRoomKey ? ROOMS_DATA[selectedRoomKey] : null;
+  if (route === 'dashboard' && !isEmbed) {
+    return (
+      <Dashboard
+        config={siteConfig}
+        serverConfig={serverConfig}
+        hasDraft={hasDraft}
+        onConfigChange={(next, draftFlag) => {
+          setSiteConfig(next);
+          setHasDraft(draftFlag);
+          if (selectedRoomKey && !next.rooms[selectedRoomKey]) {
+            setSelectedRoomKey(null);
+          }
+        }}
+        onBackToViewer={() => navigateTo('viewer')}
+        onPreviewScan={(roomKey) => {
+          setPendingScanRoom(roomKey);
+          navigateTo('viewer');
+        }}
+      />
+    );
+  }
+
+  const selectedRoom = selectedRoomKey ? siteConfig.rooms[selectedRoomKey] : null;
   const isLight = theme === 'light';
+  const resolvedConceptUrl = resolveAssetUrl(
+    siteConfig.exterior.conceptImageUrl,
+    siteConfig.hosting.assetBaseUrl
+  );
 
   return (
-    <div className={`bg-sci-fi-grid h-screen w-screen flex flex-col overflow-hidden select-none transition-colors duration-300 ${
-      isLight ? 'light-theme bg-slate-100 text-slate-800' : 'bg-[#020617] text-slate-100'
-    }`}>
-      {/* Holographic CRT Effect */}
-      <div className="scanlines absolute inset-0 z-10 pointer-events-none" />
+    <div
+      className={`bg-sci-fi-grid h-screen w-screen flex flex-col overflow-hidden select-none transition-colors duration-300 ${
+        isLight ? 'light-theme bg-slate-50 text-slate-900' : 'bg-[#090d16] text-slate-100'
+      }`}
+    >
+      {/* Top HUD Header */}
+      {viewMode === 'exterior' && (
+        <HUDOverlay
+          branding={siteConfig.branding}
+          assetBaseUrl={siteConfig.hosting.assetBaseUrl}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onResetCamera={handleResetCamera}
+          onEnterWalkthrough={handleEnterWalkthrough}
+          onConceptView={handleConceptView}
+          onOpenConceptModal={() => setIsConceptModalOpen(true)}
+          onOpenDashboard={() => navigateTo('dashboard')}
+          isEmbed={isEmbed}
+          hasDraft={hasDraft && !isEmbed}
+        />
+      )}
 
-      {/* Header Navbar */}
-      <HUDOverlay
-        renderMode={renderMode}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        audioEnabled={audioEnabled}
-        onToggleAudio={handleToggleAudio}
-        onResetCamera={handleResetCamera}
-        onConceptView={handleConceptView}
-        onOpenConceptModal={() => setIsConceptModalOpen(true)}
-      />
-
-      {/* Main Interactive Stage */}
+      {/* Main 3D Viewport Container */}
       <div className="relative flex-1 w-full h-full overflow-hidden">
-        {/* WebGL Canvas */}
+        {/* Three.js Canvas Target */}
         <div
           ref={canvasContainerRef}
           id="canvas-container"
-          className="w-full h-full cursor-grab active:cursor-grabbing"
+          className="absolute inset-0 z-0 cursor-grab active:cursor-grabbing"
         />
 
-        {/* Dynamic Floating Labels Container */}
-        {!isInteriorView && (
+        {/* Dynamic Floating Labels Container (Exterior Mode) */}
+        {viewMode === 'exterior' && (
           <RoomHotspots
+            rooms={siteConfig.rooms}
             hotspots={hotspots}
             theme={theme}
             selectedRoomKey={selectedRoomKey}
@@ -182,13 +354,12 @@ export default function App() {
           />
         )}
 
-        {/* Left Controls & Sector List */}
-        {!isInteriorView && (
+        {/* Left Sector List (Exterior Mode) */}
+        {viewMode === 'exterior' && (
           <div className="absolute top-4 sm:top-6 left-4 sm:left-6 z-20 flex flex-col gap-3 pointer-events-auto">
             <Navigation
-              renderMode={renderMode}
+              rooms={siteConfig.rooms}
               theme={theme}
-              onSetRenderMode={handleSetRenderMode}
               selectedRoomKey={selectedRoomKey}
               onSelectRoom={handleSelectRoom}
               conceptOverlayEnabled={conceptOverlayEnabled}
@@ -197,59 +368,72 @@ export default function App() {
           </div>
         )}
 
-        {/* Right HUD Panel - Room Details */}
-        {selectedRoom && !isInteriorView && (
+        {/* Right HUD Panel - Room Details (Exterior Mode) */}
+        {selectedRoom && viewMode === 'exterior' && (
           <div className="absolute top-4 sm:top-6 right-4 sm:right-6 bottom-4 sm:bottom-6 z-30 pointer-events-auto">
             <InfoCard
               room={selectedRoom}
+              assetBaseUrl={siteConfig.hosting.assetBaseUrl}
               theme={theme}
               onClose={handleCloseInfo}
-              onEnterInterior={handleEnterInterior}
+              onEnterInterior={() => handleOpenRoomScan(selectedRoom.id)}
             />
           </div>
         )}
 
-        {/* Exit Interior HUD Button */}
-        {isInteriorView && (
-          <div
-            id="exitInteriorHud"
-            className="absolute bottom-8 left-1/2 -translate-x-1/2 z-30 transition duration-300 pointer-events-auto animate-in fade-in"
-          >
-            <button
-              id="exitInteriorBtn"
-              type="button"
-              onClick={handleExitInterior}
-              className="px-6 py-3 rounded-full hud-panel-amber text-amber-300 font-orbitron font-bold text-xs tracking-widest shadow-[0_0_25px_rgba(245,158,11,0.6)] hover:bg-amber-500/20 transition flex items-center gap-3 border border-amber-400 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>DIŞ GÖRÜNÜME DÖN (UZAY GEMİSİ)</span>
-            </button>
-          </div>
+        {/* Walkthrough First-Person HUD + Interactive Mini-Map */}
+        {viewMode === 'walkthrough' && (
+          <WalkthroughHUD
+            config={siteConfig}
+            walkState={walkState}
+            theme={theme}
+            onWalkInput={(dir, active) => engineRef.current?.setWalkInput(dir, active)}
+            onTeleportRoom={(roomKey) => engineRef.current?.teleportWalkthroughToRoom(roomKey)}
+            onOpenRoomScan={(roomKey) => handleOpenRoomScan(roomKey)}
+            onExitWalkthrough={handleExitWalkthrough}
+          />
         )}
 
-        {/* Footer HUD Controls Help */}
-        <div className={`absolute bottom-3 left-4 sm:left-6 z-20 text-[11px] font-mono flex items-center gap-3 sm:gap-4 px-3 py-1.5 rounded border pointer-events-none transition-colors ${
-          isLight 
-            ? 'bg-white/90 text-slate-600 border-slate-300 shadow-sm' 
-            : 'bg-slate-950/80 text-slate-400 border-slate-800'
-        }`}>
-          <div className="flex items-center gap-1">
-            <Mouse className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-            <span>Sol Tık: Görüşü Döndür</span>
+        {/* Multi-Format Interior Scan Overlay */}
+        {viewMode === 'scan' && selectedRoom && (
+          <ScanViewerOverlay
+            room={selectedRoom}
+            status={scanStatus}
+            onReturnToWalkthrough={() => handleExitScan(true)}
+            onExitToExterior={() => handleExitScan(false)}
+          />
+        )}
+
+        {/* Footer HUD Controls Help (Exterior Mode) */}
+        {viewMode === 'exterior' && (
+          <div
+            className={`absolute bottom-3 left-4 sm:left-6 z-20 text-[11px] items-center gap-3 sm:gap-4 px-3 py-1.5 rounded-lg border backdrop-blur-md pointer-events-none transition-colors ${
+              selectedRoom ? 'hidden xl:flex' : 'flex'
+            } ${
+              isLight
+                ? 'bg-white/90 text-slate-600 border-slate-200 shadow-xs'
+                : 'bg-slate-900/80 text-slate-300 border-white/10'
+            }`}
+          >
+            <div className="flex items-center gap-1.5">
+              <Mouse className="w-3.5 h-3.5 text-sky-400" />
+              <span>Sol Tık: Döndür</span>
+            </div>
+            <div className="hidden sm:flex items-center gap-1.5">
+              <Move className="w-3.5 h-3.5 text-sky-400" />
+              <span>Sağ Tık: Kaydır</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <ZoomIn className="w-3.5 h-3.5 text-sky-400" />
+              <span>Tekerlek: Yakınlaştır</span>
+            </div>
           </div>
-          <div className="hidden sm:flex items-center gap-1">
-            <Move className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-            <span>Sağ Tık: Pan / Kaydır</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <ZoomIn className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-            <span>Tekerlek: Yakınlaştır</span>
-          </div>
-        </div>
+        )}
 
         {/* Concept Comparison Modal */}
         <ConceptModal
           isOpen={isConceptModalOpen}
+          conceptImageUrl={resolvedConceptUrl}
           theme={theme}
           onClose={() => setIsConceptModalOpen(false)}
           onAlignCamera={handleConceptView}

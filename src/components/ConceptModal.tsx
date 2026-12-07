@@ -4,6 +4,7 @@ import { ThemeMode } from '../types';
 
 interface ConceptModalProps {
   isOpen: boolean;
+  conceptImageUrl: string;
   theme?: ThemeMode;
   onClose: () => void;
   onAlignCamera: () => void;
@@ -11,6 +12,7 @@ interface ConceptModalProps {
 
 export const ConceptModal: React.FC<ConceptModalProps> = ({
   isOpen,
+  conceptImageUrl,
   theme = 'dark',
   onClose,
   onAlignCamera
@@ -23,11 +25,11 @@ export const ConceptModal: React.FC<ConceptModalProps> = ({
     <div className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 backdrop-blur-md ${
       isLight ? 'bg-slate-900/60' : 'bg-slate-950/85'
     }`}>
-      <div 
-        className={`relative w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-xl border p-4 sm:p-6 flex flex-col gap-4 font-mono shadow-2xl ${
-          isLight 
-            ? 'border-slate-300 bg-white text-slate-800' 
-            : 'border-cyan-500/40 bg-slate-900/95 text-slate-100 shadow-[0_0_40px_rgba(6,182,212,0.25)]'
+      <div
+        className={`relative w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl border p-5 sm:p-6 flex flex-col gap-4 shadow-2xl ${
+          isLight
+            ? 'border-slate-200 bg-white text-slate-800'
+            : 'border-white/10 bg-slate-900/95 text-slate-100'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -63,7 +65,7 @@ export const ConceptModal: React.FC<ConceptModalProps> = ({
             : 'border-cyan-500/30 bg-gradient-to-b from-slate-900/60 to-slate-950/95'
         }`}>
           <img
-            src="/mothership_concept_nobg.png"
+            src={conceptImageUrl || './mothership_concept_nobg.png'}
             alt="Mothership Reference Concept"
             className="w-full max-h-[48vh] object-contain drop-shadow-[0_0_35px_rgba(6,182,212,0.35)]"
           />
@@ -134,10 +136,10 @@ export const ConceptModal: React.FC<ConceptModalProps> = ({
               onAlignCamera();
               onClose();
             }}
-            className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition flex items-center gap-2 cursor-pointer shadow-[0_0_15px_rgba(6,182,212,0.4)]"
+            className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition flex items-center gap-2 cursor-pointer shadow-sm"
           >
             <Compass className="w-4 h-4" />
-            3D KONSEPT PROFİLİNE ODAKLAN
+            3D Konsept Profiline Odaklan
           </button>
         </div>
       </div>

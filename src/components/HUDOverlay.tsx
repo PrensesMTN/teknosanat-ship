@@ -1,135 +1,133 @@
 import React from 'react';
-import { 
-  Rocket, 
-  Volume2, 
-  VolumeX, 
-  Crosshair, 
-  Eye, 
-  Camera, 
+import {
+  Rocket,
+  Crosshair,
+  Camera,
   Image as ImageIcon,
   Sun,
-  Moon
+  Moon,
+  SlidersHorizontal,
+  DoorOpen,
 } from 'lucide-react';
-import { RenderMode, ThemeMode } from '../types';
+import { BrandingConfig, ThemeMode } from '../types';
+import { resolveAssetUrl } from '../services/assetResolver';
 
 interface HUDOverlayProps {
-  renderMode: RenderMode;
+  branding: BrandingConfig;
+  assetBaseUrl?: string;
   theme: ThemeMode;
   onToggleTheme: () => void;
-  audioEnabled: boolean;
-  onToggleAudio: () => void;
   onResetCamera: () => void;
+  onEnterWalkthrough?: () => void;
   onConceptView?: () => void;
   onOpenConceptModal?: () => void;
+  onOpenDashboard?: () => void;
+  isEmbed?: boolean;
+  hasDraft?: boolean;
 }
 
 export const HUDOverlay: React.FC<HUDOverlayProps> = ({
-  renderMode,
+  branding,
+  assetBaseUrl,
   theme,
   onToggleTheme,
-  audioEnabled,
-  onToggleAudio,
   onResetCamera,
+  onEnterWalkthrough,
   onConceptView,
-  onOpenConceptModal
+  onOpenConceptModal,
+  onOpenDashboard,
+  isEmbed = false,
+  hasDraft = false,
 }) => {
   const isLight = theme === 'light';
+  const logoSrc = resolveAssetUrl(branding.logoUrl, assetBaseUrl);
+
+  const secondaryBtnClass = isLight
+    ? 'bg-slate-100 hover:bg-slate-200 border border-slate-200/90 text-slate-700'
+    : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200';
+
+  const iconBtnClass = isLight
+    ? 'bg-slate-100 hover:bg-slate-200 border border-slate-200/90 text-slate-600'
+    : 'bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-300';
 
   return (
-    <header className={`relative z-20 flex flex-wrap justify-between items-center px-4 sm:px-6 py-2.5 sm:py-3 border-b backdrop-blur-md transition-colors duration-300 ${
-      isLight 
-        ? 'border-slate-300 bg-white/90 text-slate-800 shadow-sm' 
-        : 'border-cyan-500/30 bg-slate-950/85 text-slate-100 shadow-lg'
-    }`}>
-      {/* Brand & Title */}
-      <div className="flex items-center gap-3 sm:gap-4">
-        <div className={`relative flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-lg border transition-all ${
-          isLight
-            ? 'border-cyan-600 bg-cyan-50 text-cyan-600 shadow-[0_0_12px_rgba(8,145,178,0.2)]'
-            : 'border-cyan-400 bg-cyan-950/60 text-cyan-400 shadow-[0_0_18px_rgba(34,211,238,0.5)]'
-        }`}>
-          <Rocket className="w-5 h-5 sm:w-6 sm:h-6" />
+    <header
+      className={`relative z-20 flex flex-wrap justify-between items-center gap-3 px-4 sm:px-6 py-2.5 border-b backdrop-blur-xl transition-colors duration-200 ${
+        isLight
+          ? 'border-slate-200 bg-white/90 text-slate-900 shadow-xs'
+          : 'border-white/10 bg-slate-950/85 text-slate-100'
+      }`}
+    >
+      {/* Brand Lockup */}
+      <div className="flex items-center gap-3">
+        <div
+          className={`flex items-center justify-center w-9 h-9 rounded-lg border overflow-hidden shrink-0 ${
+            isLight
+              ? 'border-slate-200 bg-slate-100 text-slate-700'
+              : 'border-white/10 bg-slate-900 text-sky-400'
+          }`}
+        >
+          {logoSrc ? (
+            <img src={logoSrc} alt={branding.academyName} className="w-full h-full object-contain p-1" />
+          ) : (
+            <Rocket className="w-4.5 h-4.5" />
+          )}
         </div>
-        <div>
-          <h1 className={`font-orbitron font-black text-base sm:text-lg md:text-xl tracking-wider uppercase flex flex-wrap items-center gap-2 ${
-            isLight ? 'text-cyan-800' : 'text-cyan-400'
-          }`}>
-            TEKNOSANAT AKADEMİ{' '}
-            <span className={`text-[10px] sm:text-xs px-2 py-0.5 rounded font-mono ${
-              isLight 
-                ? 'bg-cyan-100 text-cyan-800 border border-cyan-300' 
-                : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50'
-            }`}>
-              3D UZAY GEMİSİ KAMPÜSÜ
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1
+              className={`font-orbitron font-semibold text-sm sm:text-base tracking-tight ${
+                isLight ? 'text-slate-900' : 'text-white'
+              }`}
+            >
+              {branding.academyName || 'TeknoSanat Akademi'}
+            </h1>
+            <span
+              className={`text-[11px] px-2 py-0.5 rounded-md font-medium ${
+                isLight
+                  ? 'bg-slate-100 text-slate-600 border border-slate-200'
+                  : 'bg-white/[0.07] text-slate-300 border border-white/10'
+              }`}
+            >
+              {branding.subtitle || '3D Sanal Kampüs'}
             </span>
-          </h1>
-          <p className={`text-[10px] sm:text-xs tracking-widest font-mono ${
-            isLight ? 'text-slate-500' : 'text-slate-400'
-          }`}>
-            BİLİŞSEL ÇEKİRDEK & BİYOSFER GÖVDE SİMÜLASYONU
+            {hasDraft && (
+              <span className="text-[10px] px-2 py-0.5 rounded-md font-medium bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                Taslak Aktif
+              </span>
+            )}
+          </div>
+          <p className={`text-[11px] hidden sm:block ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+            İnteraktif 3D Gövde &amp; İç Mekan Turu
           </p>
         </div>
       </div>
 
-      {/* Center Telemetry Status */}
-      <div className={`hidden lg:flex items-center gap-6 text-xs font-mono border-x px-6 ${
-        isLight ? 'border-slate-300' : 'border-cyan-500/20'
-      }`}>
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-          <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>İON İTKİ & BİYOSFER:</span>
-          <span className="text-emerald-500 font-bold">%100 AKTİF</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Eye className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-          <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>GÖRÜNÜM:</span>
-          <span className={`font-bold uppercase ${isLight ? 'text-cyan-700' : 'text-cyan-400'}`}>
-            {renderMode === 'blueprint' ? 'MİMARİ BLUEPRINT' : '3D KONSEPT GÖVDE (GLTF PBR)'}
-          </span>
-        </div>
-      </div>
+      {/* Action Toolbar */}
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+        {onEnterWalkthrough && (
+          <button
+            id="enterWalkthroughBtn"
+            type="button"
+            onClick={onEnterWalkthrough}
+            className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+            title="Kıç giriş kapısından geminin içine gir ve odaları dolaş"
+          >
+            <DoorOpen className="w-3.5 h-3.5" />
+            <span>Kapıdan İçeri Gir</span>
+          </button>
+        )}
 
-      {/* Action Buttons */}
-      <div className="flex items-center gap-2 sm:gap-2.5 mt-2 sm:mt-0">
-        {/* Theme Toggle Button */}
-        <button
-          id="toggleThemeBtn"
-          type="button"
-          onClick={onToggleTheme}
-          className={`px-3 py-1.5 rounded border text-xs font-mono transition flex items-center gap-1.5 cursor-pointer ${
-            isLight
-              ? 'border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 shadow-sm'
-              : 'border-cyan-500/40 bg-cyan-950/40 hover:bg-cyan-500/20 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.2)]'
-          }`}
-          title={isLight ? 'Karanlık uzay temasına geç' : 'Aydınlık tersane temasına geç'}
-        >
-          {isLight ? (
-            <>
-              <Moon className="w-3.5 h-3.5 text-amber-600" />
-              <span>TEMA: LIGHT</span>
-            </>
-          ) : (
-            <>
-              <Sun className="w-3.5 h-3.5 text-amber-400" />
-              <span>TEMA: DARK</span>
-            </>
-          )}
-        </button>
-
-        {onOpenConceptModal && (
+        {!isEmbed && branding.showConceptButton && onOpenConceptModal && (
           <button
             id="openConceptModalBtn"
             type="button"
             onClick={onOpenConceptModal}
-            className={`px-3 py-1.5 rounded border text-xs font-mono transition flex items-center gap-1.5 cursor-pointer ${
-              isLight
-                ? 'border-cyan-400 bg-cyan-50 hover:bg-cyan-100 text-cyan-800'
-                : 'border-cyan-400/50 bg-cyan-950/50 hover:bg-cyan-500/20 text-cyan-300 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
-            }`}
-            title="Orijinal konsept çizimini ve sektör detaylarını incele"
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${secondaryBtnClass}`}
+            title="Orijinal konsept çizimini incele"
           >
-            <ImageIcon className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-700' : 'text-cyan-400'}`} />
-            <span className="hidden md:inline">KONSEPT</span> GÖRSEL
+            <ImageIcon className="w-3.5 h-3.5 opacity-80" />
+            <span className="hidden md:inline">Konsept</span>
           </button>
         )}
 
@@ -138,54 +136,53 @@ export const HUDOverlay: React.FC<HUDOverlayProps> = ({
             id="conceptViewBtn"
             type="button"
             onClick={onConceptView}
-            className={`px-3 py-1.5 rounded border text-xs font-mono transition flex items-center gap-1.5 cursor-pointer ${
-              isLight
-                ? 'border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-800'
-                : 'border-amber-500/40 bg-amber-950/40 hover:bg-amber-500/20 text-amber-300 shadow-[0_0_10px_rgba(245,158,11,0.2)]'
-            }`}
-            title="Referans çizimindeki profil açısına odaklan"
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${secondaryBtnClass}`}
+            title="Yan profil açısına odaklan"
           >
-            <Camera className="w-3.5 h-3.5 text-amber-500" />
-            <span className="hidden sm:inline">KONSEPT</span> PROFİL
+            <Camera className="w-3.5 h-3.5 opacity-80" />
+            <span className="hidden lg:inline">Profil</span>
           </button>
         )}
-
-        <button
-          id="toggleAudioBtn"
-          type="button"
-          onClick={onToggleAudio}
-          className={`px-3 py-1.5 rounded border text-xs font-mono transition flex items-center gap-2 cursor-pointer ${
-            isLight
-              ? 'border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700'
-              : 'border-cyan-500/40 bg-cyan-950/40 hover:bg-cyan-500/20 text-cyan-300'
-          }`}
-        >
-          {audioEnabled ? (
-            <>
-              <Volume2 className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-600' : 'text-cyan-400'}`} />
-              <span>SES: AÇIK</span>
-            </>
-          ) : (
-            <>
-              <VolumeX className="w-3.5 h-3.5 text-slate-400" />
-              <span>SES: KAPALI</span>
-            </>
-          )}
-        </button>
 
         <button
           id="resetCameraBtn"
           type="button"
           onClick={onResetCamera}
-          className={`px-3 py-1.5 rounded border text-xs font-mono transition flex items-center gap-2 cursor-pointer ${
-            isLight
-              ? 'border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700'
-              : 'border-cyan-500/40 bg-cyan-950/40 hover:bg-cyan-500/20 text-cyan-300'
-          }`}
+          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${secondaryBtnClass}`}
+          title="Kamerayı sıfırla"
         >
-          <Crosshair className="w-3.5 h-3.5" />
-          <span>GEMİYE ODAKLAN</span>
+          <Crosshair className="w-3.5 h-3.5 opacity-80" />
+          <span className="hidden sm:inline">Odaklan</span>
         </button>
+
+        <div className={`w-px h-5 mx-0.5 ${isLight ? 'bg-slate-200' : 'bg-white/10'}`} />
+
+        <button
+          id="toggleThemeBtn"
+          type="button"
+          onClick={onToggleTheme}
+          className={`p-1.5 rounded-lg transition cursor-pointer ${iconBtnClass}`}
+          title={isLight ? 'Karanlık temaya geç' : 'Aydınlık temaya geç'}
+        >
+          {isLight ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+        </button>
+
+        {!isEmbed && branding.showDashboardLink && onOpenDashboard && (
+          <button
+            id="openDashboardBtn"
+            type="button"
+            onClick={onOpenDashboard}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${
+              isLight
+                ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                : 'bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-100'
+            }`}
+            title="Yönetim Paneli (Dashboard)"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Yönetim</span>
+          </button>
+        )}
       </div>
     </header>
   );

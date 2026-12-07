@@ -1,8 +1,7 @@
 import React from 'react';
-import { 
-  Compass, 
-  Rocket, 
-  Check, 
+import {
+  Compass,
+  Rocket,
   ChevronRight,
   Sparkles,
   Coffee,
@@ -12,15 +11,15 @@ import {
   Package,
   Eye,
   GraduationCap,
-  Layers
+  Layers,
+  Crown,
 } from 'lucide-react';
-import { ROOMS_DATA } from '../config/roomsData';
-import { RenderMode, ThemeMode } from '../types';
+import { RoomData, ThemeMode } from '../types';
+import { formatHexColor } from '../utils/color';
 
 interface NavigationProps {
-  renderMode: RenderMode;
+  rooms: Record<string, RoomData>;
   theme?: ThemeMode;
-  onSetRenderMode: (mode: RenderMode) => void;
   selectedRoomKey: string | null;
   onSelectRoom: (key: string) => void;
   conceptOverlayEnabled?: boolean;
@@ -31,143 +30,96 @@ const BADGE_ICONS: Record<string, React.ReactNode> = {
   'shuttle-space': <Rocket className="w-3.5 h-3.5" />,
   'diagram-project': <Sparkles className="w-3.5 h-3.5" />,
   'mug-hot': <Coffee className="w-3.5 h-3.5" />,
-  'restroom': <Bath className="w-3.5 h-3.5" />,
-  'bolt': <Zap className="w-3.5 h-3.5" />,
+  restroom: <Bath className="w-3.5 h-3.5" />,
+  bolt: <Zap className="w-3.5 h-3.5" />,
   'circle-play': <PlayCircle className="w-3.5 h-3.5" />,
   'boxes-stacked': <Package className="w-3.5 h-3.5" />,
-  'eye': <Eye className="w-3.5 h-3.5" />,
-  'graduation-cap': <GraduationCap className="w-3.5 h-3.5" />
+  crown: <Crown className="w-3.5 h-3.5" />,
+  eye: <Eye className="w-3.5 h-3.5" />,
+  'graduation-cap': <GraduationCap className="w-3.5 h-3.5" />,
 };
 
 export const Navigation: React.FC<NavigationProps> = ({
-  renderMode,
+  rooms,
   theme = 'dark',
-  onSetRenderMode,
   selectedRoomKey,
   onSelectRoom,
-  conceptOverlayEnabled = true,
-  onToggleConceptOverlay
+  conceptOverlayEnabled = false,
+  onToggleConceptOverlay,
 }) => {
   const isLight = theme === 'light';
 
   return (
-    <div className="flex flex-col gap-3 w-56">
-      {/* Render Mode Switcher Panel */}
-      <div className="hud-panel p-2.5 rounded-lg sci-fi-corners flex flex-col gap-2">
-        <span className={`text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 border-b ${
-          isLight ? 'text-cyan-800 border-cyan-200' : 'text-cyan-400 border-cyan-500/20'
-        }`}>
-          Gövde ve Blueprint Modu
-        </span>
-
-        <button
-          id="btnModeBlueprint"
-          type="button"
-          onClick={() => onSetRenderMode('blueprint')}
-          className={`w-full text-left px-3 py-2 rounded text-xs font-mono font-bold transition flex items-center justify-between cursor-pointer ${
-            renderMode === 'blueprint'
-              ? isLight
-                ? 'bg-cyan-100 border border-cyan-500 text-cyan-900 shadow-sm'
-                : 'bg-cyan-500/25 border border-cyan-400 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
-              : isLight
-                ? 'hover:bg-slate-100 text-slate-600 hover:text-cyan-800'
-                : 'hover:bg-cyan-500/10 text-slate-300 hover:text-cyan-300'
+    <div className="flex flex-col gap-2.5 w-60">
+      {/* Room Navigation List */}
+      <div className="hud-panel p-2.5 rounded-xl flex flex-col gap-1.5 max-h-[65vh] overflow-y-auto">
+        <div
+          className={`text-[11px] font-medium px-1.5 pb-1 border-b ${
+            isLight ? 'text-slate-500 border-slate-200' : 'text-slate-400 border-white/10'
           }`}
         >
-          <span className="flex items-center gap-2">
-            <Compass className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-700' : 'text-cyan-400'}`} />
-            <span>BLUEPRINT (MİMARİ)</span>
-          </span>
-          {renderMode === 'blueprint' && <Check className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-700' : 'text-cyan-400'}`} />}
-        </button>
+          Kampüs Bölümleri ({Object.values(rooms).filter((r) => r.visible !== false).length})
+        </div>
 
-        <button
-          id="btnMode3D"
-          type="button"
-          onClick={() => onSetRenderMode('3d')}
-          className={`w-full text-left px-3 py-2 rounded text-xs font-mono font-bold transition flex items-center justify-between cursor-pointer ${
-            renderMode === '3d'
-              ? isLight
-                ? 'bg-cyan-100 border border-cyan-500 text-cyan-900 shadow-sm'
-                : 'bg-cyan-500/25 border border-cyan-400 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
-              : isLight
-                ? 'hover:bg-slate-100 text-slate-600 hover:text-cyan-800'
-                : 'hover:bg-cyan-500/10 text-slate-300 hover:text-cyan-300'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <Rocket className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-700' : 'text-cyan-400'}`} />
-            <span>GERÇEKÇİ 3D GÖVDE</span>
-          </span>
-          {renderMode === '3d' && <Check className={`w-3.5 h-3.5 ${isLight ? 'text-cyan-700' : 'text-cyan-400'}`} />}
-        </button>
-
-        {/* Concept Overlay Toggle */}
-        {renderMode === '3d' && onToggleConceptOverlay && (
-          <button
-            id="btnToggleConceptOverlay"
-            type="button"
-            onClick={onToggleConceptOverlay}
-            className={`w-full text-left px-2.5 py-1.5 rounded text-[10px] font-mono transition flex items-center justify-between cursor-pointer border ${
-              conceptOverlayEnabled
-                ? isLight
-                  ? 'bg-amber-50 border-amber-300 text-amber-900 shadow-sm'
-                  : 'bg-amber-500/20 border-amber-400/50 text-amber-200 shadow-[0_0_8px_rgba(245,158,11,0.25)]'
-                : isLight
-                  ? 'border-slate-200 text-slate-500 hover:bg-slate-50'
-                  : 'border-slate-800 text-slate-400 hover:bg-slate-900'
-            }`}
-          >
-            <span className="flex items-center gap-1.5 truncate">
-              <Layers className="w-3 h-3 text-amber-500 shrink-0" />
-              <span className="truncate">Çizim Katmanı (Transparan)</span>
-            </span>
-            <span className="font-bold text-[9px] shrink-0">
-              {conceptOverlayEnabled ? 'AÇIK' : 'KAPALI'}
-            </span>
-          </button>
-        )}
-      </div>
-
-      {/* Room Navigation Shortcut List */}
-      <div className="hud-panel p-3 rounded-lg sci-fi-corners flex flex-col gap-2 max-h-80 overflow-y-auto">
-        <span className={`text-[10px] font-mono uppercase tracking-widest pb-1 border-b ${
-          isLight ? 'text-cyan-800 border-cyan-200' : 'text-cyan-400 border-cyan-500/20'
-        }`}>
-          Gemi Sektörleri (Kroki)
-        </span>
-        <div id="quickNavList" className="flex flex-col gap-1 text-xs font-mono">
-          {Object.keys(ROOMS_DATA).map((key) => {
-            const room = ROOMS_DATA[key];
+        <div id="quickNavList" className="flex flex-col gap-0.5 text-xs">
+          {Object.keys(rooms).map((key) => {
+            const room = rooms[key];
+            if (!room || room.visible === false) return null;
             const isSelected = selectedRoomKey === key;
+            const dotColor = formatHexColor(room.color);
+
             return (
               <button
                 id={`quick-nav-${key}`}
                 key={key}
                 type="button"
                 onClick={() => onSelectRoom(key)}
-                className={`text-left px-2 py-1.5 rounded transition flex items-center justify-between border cursor-pointer ${
+                className={`text-left px-2.5 py-1.5 rounded-lg transition flex items-center justify-between gap-2 cursor-pointer ${
                   isSelected
                     ? isLight
-                      ? 'bg-cyan-100 text-cyan-900 border-cyan-400 font-bold shadow-sm'
-                      : 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50 shadow-[0_0_8px_rgba(6,182,212,0.4)]'
+                      ? 'bg-sky-50 text-sky-900 font-semibold'
+                      : 'bg-white/[0.12] text-white font-semibold'
                     : isLight
-                      ? 'border-transparent hover:bg-slate-100 text-slate-600 hover:text-cyan-800'
-                      : 'border-transparent hover:bg-cyan-500/10 text-slate-300 hover:text-cyan-300 hover:border-cyan-500/30'
+                      ? 'hover:bg-slate-100 text-slate-700'
+                      : 'hover:bg-white/[0.06] text-slate-300'
                 }`}
               >
-                <span className="truncate flex items-center gap-1.5">
-                  <span className={`text-[10px] ${isLight ? 'text-cyan-700' : 'text-cyan-400'}`}>
-                    {BADGE_ICONS[room.badgeIcon] || <Compass className="w-3 h-3" />}
+                <span className="truncate flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
+                  <span className="opacity-75 shrink-0">
+                    {BADGE_ICONS[room.badgeIcon] || <Compass className="w-3.5 h-3.5" />}
                   </span>
                   <span className="truncate">{room.title}</span>
                 </span>
-                <ChevronRight className={`w-3 h-3 shrink-0 ${isLight ? 'text-slate-400' : 'text-slate-500'}`} />
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-45" />
               </button>
             );
           })}
         </div>
       </div>
+
+      {onToggleConceptOverlay && (
+        <button
+          id="btnToggleConceptOverlay"
+          type="button"
+          onClick={onToggleConceptOverlay}
+          className={`hud-panel w-full px-3 py-2 rounded-xl text-[11px] font-medium transition flex items-center justify-between cursor-pointer ${
+            conceptOverlayEnabled
+              ? isLight
+                ? 'text-sky-800 border-sky-200'
+                : 'text-sky-200 border-sky-500/30'
+              : isLight
+                ? 'text-slate-500'
+                : 'text-slate-400'
+          }`}
+        >
+          <span className="flex items-center gap-1.5 truncate">
+            <Layers className="w-3.5 h-3.5 shrink-0 opacity-80" />
+            <span className="truncate">2D Çizim Katmanı</span>
+          </span>
+          <span className="text-[10px] opacity-80">{conceptOverlayEnabled ? 'Açık' : 'Kapalı'}</span>
+        </button>
+      )}
     </div>
   );
 };

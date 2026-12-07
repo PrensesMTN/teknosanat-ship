@@ -1,15 +1,23 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { RenderMode } from '../types';
+
+export interface ShipHullOptions {
+  hullGlbUrl: string;
+  conceptImageUrl: string;
+  scale?: number;
+  enableConceptOverlay?: boolean;
+}
 
 export class ShipHull {
   public group: THREE.Group;
   public realisticGroup: THREE.Group;
-  public blueprintGroup: THREE.Group;
 
   // GLTF loaded model reference
   public gltfModel: THREE.Group | null = null;
   public isLoaded: boolean = false;
+
+  private hullGlbUrl: string;
+  private conceptImageUrl: string;
 
   // Emissive dynamic pulsing materials
   private emissiveMaterials: Array<{
@@ -37,23 +45,23 @@ export class ShipHull {
   // Theme tracking
   public currentTheme: 'dark' | 'light' = 'dark';
 
-  constructor() {
+  constructor(options: ShipHullOptions) {
+    this.hullGlbUrl = options.hullGlbUrl || './models/spaceship_hull.glb';
+    this.conceptImageUrl = options.conceptImageUrl || './mothership_concept_nobg.png';
+    this.isConceptOverlayEnabled = options.enableConceptOverlay ?? true;
+
     this.group = new THREE.Group();
     this.group.name = 'Mothership_Vessel_Root';
+    if (options.scale && Number.isFinite(options.scale) && options.scale !== 1) {
+      this.group.scale.setScalar(options.scale);
+    }
 
     this.realisticGroup = new THREE.Group();
     this.realisticGroup.name = 'Mothership_Realistic_PBR_Group';
 
-    this.blueprintGroup = new THREE.Group();
-    this.blueprintGroup.name = 'Mothership_Blueprint_Group';
-
     this.group.add(this.realisticGroup);
-    this.group.add(this.blueprintGroup);
     this.realisticGroup.add(this.decalGroup);
-
-    // Initial state: 3D realistic mode active
-    this.realisticGroup.visible = true;
-    this.blueprintGroup.visible = false;
+    this.decalGroup.visible = this.isConceptOverlayEnabled;
 
     // Load High-Fidelity GLTF model and set up PBR materials
     this.loadGLTFSpaceshipModel();
@@ -143,19 +151,11 @@ export class ShipHull {
     const windowGridMap = this.createWindowGridTexture();
 
     loader.load(
-      '/models/spaceship_hull.glb',
+      this.hullGlbUrl,
       (gltf) => {
         const model = gltf.scene;
         this.gltfModel = model;
         this.isLoaded = true;
-
-        // Blueprint wireframe material for architectural mode
-        const bpLineMat = new THREE.MeshStandardMaterial({
-          color: 0x06b6d4,
-          wireframe: true,
-          transparent: true,
-          opacity: 0.45
-        });
 
         // Traverse imported GLTF model and enhance with high-fidelity PBR properties
         model.traverse((child) => {
@@ -167,32 +167,41 @@ export class ShipHull {
             const name = mesh.name || '';
             const matName = (mesh.material as THREE.Material)?.name || '';
 
-            // 1. Titanium Armor Plating
-            if (matName.includes('Titanium') || name.includes('Armor') || name.includes('Spine')) {
+            // 1. Titanium Armor Plating (Bright silver-steel matching concept art)
+            if (matName.includes('Titanium')) {
               mesh.material = new THREE.MeshStandardMaterial({
                 name: 'PBR_Titanium_Armor',
-                color: this.currentTheme === 'light' ? 0xd0d7de : 0x222a36,
-                metalness: 0.88,
-                roughness: 0.25,
+                color: this.currentTheme === 'light' ? 0xcbd5e1 : 0x94a3b8,
+                metalness: 0.78,
+                roughness: 0.28,
                 envMapIntensity: 1.3
               });
             }
-            // 2. Dark Chassis & Keel
-            else if (matName.includes('Chassis') || name.includes('Keel') || matName.includes('Trim')) {
+            // 2. Machined Plate Trim
+            else if (matName.includes('Plate_Trim')) {
               mesh.material = new THREE.MeshStandardMaterial({
-                name: 'PBR_Chassis_Trim',
-                color: this.currentTheme === 'light' ? 0x64748b : 0x141b24,
-                metalness: 0.82,
-                roughness: 0.35
+                name: 'PBR_Plate_Trim',
+                color: this.currentTheme === 'light' ? 0xe2e8f0 : 0xcbd5e1,
+                metalness: 0.85,
+                roughness: 0.2
               });
             }
-            // 3. Neon Cyan Conduits (Neural)
-            else if (matName.includes('Cyan') || name.includes('Cyan') || name.includes('Visor')) {
+            // 3. Gunmetal Chassis & Keel
+            else if (matName.includes('Chassis') || name.includes('Keel')) {
+              mesh.material = new THREE.MeshStandardMaterial({
+                name: 'PBR_Chassis_Trim',
+                color: this.currentTheme === 'light' ? 0x64748b : 0x475569,
+                metalness: 0.75,
+                roughness: 0.36
+              });
+            }
+            // 4. Neon Cyan Conduits (Neural)
+            else if (matName.includes('Neon_Cyan') || name.includes('Cyan') || name.includes('Visor')) {
               const pbrCyan = new THREE.MeshStandardMaterial({
                 name: 'PBR_Neon_Cyan',
-                color: 0x00d2ff,
+                color: 0x22d3ee,
                 emissive: new THREE.Color(0x00f0ff),
-                emissiveIntensity: 2.4,
+                emissiveIntensity: 2.5,
                 emissiveMap: cyanPulseMap,
                 roughness: 0.15,
                 metalness: 0.2
@@ -200,18 +209,18 @@ export class ShipHull {
               mesh.material = pbrCyan;
               this.emissiveMaterials.push({
                 material: pbrCyan,
-                baseIntensity: 2.4,
+                baseIntensity: 2.5,
                 pulseSpeed: 3.2,
                 colorChannel: 'cyan'
               });
             }
-            // 4. Neon Amber Conduits (Power)
-            else if (matName.includes('Amber') || name.includes('Amber')) {
+            // 5. Neon Amber Conduits (Power)
+            else if (matName.includes('Neon_Amber') || name.includes('Amber')) {
               const pbrAmber = new THREE.MeshStandardMaterial({
                 name: 'PBR_Neon_Amber',
-                color: 0xff9900,
-                emissive: new THREE.Color(0xffaa00),
-                emissiveIntensity: 2.3,
+                color: 0xf59e0b,
+                emissive: new THREE.Color(0xff8c00),
+                emissiveIntensity: 2.2,
                 emissiveMap: amberPulseMap,
                 roughness: 0.15,
                 metalness: 0.2
@@ -219,18 +228,29 @@ export class ShipHull {
               mesh.material = pbrAmber;
               this.emissiveMaterials.push({
                 material: pbrAmber,
-                baseIntensity: 2.3,
+                baseIntensity: 2.2,
                 pulseSpeed: 2.8,
                 colorChannel: 'amber'
               });
             }
-            // 5. Neon Green Conduits (Biosphere)
-            else if (matName.includes('Green') || name.includes('Green') || name.includes('Bio')) {
+            // 6. Cutaway Warm Illuminated Interior Gold
+            else if (matName.includes('Cutaway_Gold')) {
+              mesh.material = new THREE.MeshStandardMaterial({
+                name: 'PBR_Cutaway_Gold',
+                color: 0xfde68a,
+                emissive: new THREE.Color(0xd97706),
+                emissiveIntensity: 1.35,
+                roughness: 0.32,
+                metalness: 0.15
+              });
+            }
+            // 7. Neon Green Conduits (Biosphere)
+            else if (matName.includes('Neon_Green') || name.includes('Green_Rib')) {
               const pbrGreen = new THREE.MeshStandardMaterial({
                 name: 'PBR_Neon_Green',
-                color: 0x10b981,
-                emissive: new THREE.Color(0x00ff88),
-                emissiveIntensity: 2.1,
+                color: 0x34d399,
+                emissive: new THREE.Color(0x10b981),
+                emissiveIntensity: 2.2,
                 emissiveMap: greenPulseMap,
                 roughness: 0.2,
                 metalness: 0.1
@@ -238,44 +258,61 @@ export class ShipHull {
               mesh.material = pbrGreen;
               this.emissiveMaterials.push({
                 material: pbrGreen,
-                baseIntensity: 2.1,
+                baseIntensity: 2.2,
                 pulseSpeed: 2.4,
                 colorChannel: 'green'
               });
             }
-            // 6. Cognitive Brain Tissue
-            else if (matName.includes('Brain') || name.includes('Brain') || name.includes('Synapse')) {
+            // 8. Cognitive Brain Tissue (Cyan & Pink Synapse Accents)
+            else if (matName.includes('Brain_Synapse_Pink')) {
+              const pbrPink = new THREE.MeshStandardMaterial({
+                name: 'PBR_Brain_Pink',
+                color: 0xf472b6,
+                emissive: new THREE.Color(0xec4899),
+                emissiveIntensity: 1.25,
+                roughness: 0.3,
+                metalness: 0.1
+              });
+              mesh.material = pbrPink;
+              this.emissiveMaterials.push({
+                material: pbrPink,
+                baseIntensity: 1.25,
+                pulseSpeed: 2.4,
+                colorChannel: 'brain'
+              });
+            } else if (matName.includes('Brain') || name.includes('Synapse')) {
               const pbrBrain = new THREE.MeshStandardMaterial({
                 name: 'PBR_Brain_Tissue',
-                color: 0x93c5fd,
-                emissive: new THREE.Color(0x38bdf8),
-                emissiveIntensity: 1.6,
-                roughness: 0.28,
+                color: 0x38bdf8,
+                emissive: new THREE.Color(0x0ea5e9),
+                emissiveIntensity: 1.55,
+                roughness: 0.26,
                 metalness: 0.12
               });
               mesh.material = pbrBrain;
               this.emissiveMaterials.push({
                 material: pbrBrain,
-                baseIntensity: 1.6,
+                baseIntensity: 1.55,
                 pulseSpeed: 2.0,
                 colorChannel: 'brain'
               });
             }
-            // 7. Glass Canopies (PBR Physical Transmission)
-            else if (matName.includes('Glass') || name.includes('Canopy') || name.includes('Dome')) {
+            // 9. Glass Canopies (Crystal-clear reflective glass without opaque blur)
+            else if (matName.includes('Glass') || name.includes('Canopy')) {
               mesh.material = new THREE.MeshPhysicalMaterial({
                 name: 'PBR_Glass_Transmission',
-                color: name.includes('Bio') ? 0x86efac : 0xa5f3fc,
+                color: matName.includes('Biosphere') ? 0xd1fae5 : 0xbae6fd,
                 transparent: true,
-                opacity: 0.38,
-                roughness: 0.06,
-                metalness: 0.1,
-                transmission: 0.9,
-                ior: 1.45,
+                opacity: 0.24,
+                roughness: 0.08,
+                metalness: 0.15,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.05,
+                depthWrite: false,
                 side: THREE.DoubleSide
               });
             }
-            // 8. Observation Window Deck Array
+            // 10. Observation Window Deck Array
             else if (matName.includes('Window') || name.includes('Window')) {
               const pbrWindow = new THREE.MeshStandardMaterial({
                 name: 'PBR_Window_Array',
@@ -287,20 +324,20 @@ export class ShipHull {
               });
               mesh.material = pbrWindow;
             }
-            // 9. Ion Engine Plasma Nozzles
+            // 11. Ion Engine Plasma Nozzles
             else if (matName.includes('Plasma') || name.includes('Engine') || name.includes('Exhaust')) {
               const pbrPlasma = new THREE.MeshStandardMaterial({
                 name: 'PBR_Plasma_Thruster',
                 color: 0x38bdf8,
                 emissive: new THREE.Color(0x00d2ff),
-                emissiveIntensity: 3.8,
+                emissiveIntensity: 3.5,
                 roughness: 0.1,
                 metalness: 0.4
               });
               mesh.material = pbrPlasma;
               this.emissiveMaterials.push({
                 material: pbrPlasma,
-                baseIntensity: 3.8,
+                baseIntensity: 3.5,
                 pulseSpeed: 4.5,
                 colorChannel: 'plasma'
               });
@@ -325,15 +362,6 @@ export class ShipHull {
         this.enginePointLightPort.position.set(16.5, 0.5, -1.5);
         this.realisticGroup.add(this.enginePointLightPort);
 
-        // Create Architectural Blueprint Wireframe Clone
-        const bpModel = model.clone();
-        bpModel.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            (child as THREE.Mesh).material = bpLineMat;
-          }
-        });
-        this.blueprintGroup.add(bpModel);
-
         // Track companion scout shuttle for hovering
         const shuttle = model.getObjectByName('Escort_Scout_Shuttle');
         if (shuttle) {
@@ -354,8 +382,9 @@ export class ShipHull {
    * Adds the authentic concept artwork side plating onto the GLTF vessel with transparent background
    */
   private addAuthenticExteriorDecals() {
+    if (!this.conceptImageUrl) return;
     const texLoader = new THREE.TextureLoader();
-    texLoader.load('/mothership_concept_nobg.png', (tex) => {
+    texLoader.load(this.conceptImageUrl, (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
 
       // Pure transparent material with alphaTest to completely discard black space background
@@ -426,10 +455,12 @@ export class ShipHull {
         if (!mat || !mat.name) return;
 
         if (mat.name === 'PBR_Titanium_Armor') {
-          mat.color.setHex(theme === 'light' ? 0xd0d7de : 0x222a36);
-          mat.roughness = theme === 'light' ? 0.32 : 0.25;
+          mat.color.setHex(theme === 'light' ? 0xcbd5e1 : 0x94a3b8);
+          mat.roughness = theme === 'light' ? 0.32 : 0.28;
+        } else if (mat.name === 'PBR_Plate_Trim') {
+          mat.color.setHex(theme === 'light' ? 0xe2e8f0 : 0xcbd5e1);
         } else if (mat.name === 'PBR_Chassis_Trim') {
-          mat.color.setHex(theme === 'light' ? 0x64748b : 0x141b24);
+          mat.color.setHex(theme === 'light' ? 0x64748b : 0x475569);
         }
 
         // Adjust emissive intensities for light mode so neon remains crisp
@@ -445,16 +476,6 @@ export class ShipHull {
 
     if (this.brainPointLight) {
       this.brainPointLight.intensity = theme === 'light' ? 1.8 : 2.5;
-    }
-  }
-
-  public setRenderMode(mode: RenderMode) {
-    if (mode === 'blueprint') {
-      this.realisticGroup.visible = false;
-      this.blueprintGroup.visible = true;
-    } else {
-      this.realisticGroup.visible = true;
-      this.blueprintGroup.visible = false;
     }
   }
 
@@ -475,11 +496,9 @@ export class ShipHull {
       this.brainPointLight.intensity = (this.currentTheme === 'light' ? 1.8 : 2.5) + Math.sin(time * 3.0) * 0.6;
     }
 
-    // 4. Hovering escort scout shuttle
+    // 4. Subtle hover on ventral auxiliary pod
     if (this.escortShuttle) {
-      this.escortShuttle.position.y = -2.4 + Math.sin(time * 1.6) * 0.2;
-      this.escortShuttle.position.z = -3.2 + Math.cos(time * 1.2) * 0.25;
-      this.escortShuttle.rotation.x = Math.sin(time * 1.4) * 0.06;
+      this.escortShuttle.position.y = -2.25 + Math.sin(time * 1.5) * 0.08;
     }
   }
 }

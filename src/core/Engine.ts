@@ -2,14 +2,27 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import gsap from 'gsap';
 import { ShipHull } from '../scene/ShipHull';
-import { RoomBuilder } from '../scene/RoomBuilder';
-import { InteriorManager } from '../scene/InteriorManager';
-import { ROOMS_DATA } from '../config/roomsData';
-import { HotspotCoordinate, RenderMode } from '../types';
+import { InteriorManager, ScanLoadStatus } from '../scene/InteriorManager';
+import { EYE_HEIGHT, WalkthroughDeck } from '../scene/WalkthroughDeck';
+import { HotspotCoordinate, RoomData, SiteConfig } from '../types';
+import { resolveAssetUrl } from '../services/assetResolver';
+
+export type EngineViewMode = 'exterior' | 'walkthrough' | 'scan';
+
+export interface WalkthroughState {
+  x: number;
+  z: number;
+  yaw: number;
+  currentZoneKey: string | null;
+  currentZoneLabel: string | null;
+  isRoom: boolean;
+}
 
 export interface EngineCallbacks {
   onRoomSelect?: (roomKey: string) => void;
   onHotspotsUpdate?: (hotspots: HotspotCoordinate[]) => void;
+  onWalkthroughStateChange?: (state: WalkthroughState) => void;
+  onScanStatusChange?: (status: ScanLoadStatus) => void;
 }
 
 export class Engine {
@@ -21,8 +34,8 @@ export class Engine {
 
   public shipGroup: THREE.Group;
   public hull: ShipHull;
-  public roomBuilder: RoomBuilder;
   public interiorManager: InteriorManager;
+  public walkthroughDeck: WalkthroughDeck;
 
   private isRunning: boolean = true;
   private animationFrameId: number = 0;
@@ -32,8 +45,7 @@ export class Engine {
   private pointer: THREE.Vector2;
 
   public selectedRoomKey: string | null = null;
-  public currentRenderMode: RenderMode = '3d';
-  public isInteriorView: boolean = false;
+  public viewMode: EngineViewMode = 'exterior';
   public currentTheme: 'dark' | 'light' = 'dark';
 
   private ambientLight!: THREE.AmbientLight;
@@ -43,8 +55,27 @@ export class Engine {
   private starField!: THREE.Points;
   private gridHelper!: THREE.GridHelper;
 
-  constructor(container: HTMLElement, callbacks: EngineCallbacks = {}) {
+  private rooms: Record<string, RoomData>;
+  private config: SiteConfig;
+
+  // Walkthrough First-Person State
+  private walkYaw: number = Math.PI;
+  private walkPitch: number = 0;
+  private pressedKeys: Set<string> = new Set();
+  private dpadState = { forward: false, backward: false, left: false, right: false };
+  private walkTarget: THREE.Vector2 | null = null;
+  private isDraggingWalk: boolean = false;
+  private dragStartPos = { x: 0, y: 0 };
+  private dragMoved: boolean = false;
+  private lastTickTime: number = 0;
+  private lastZoneEmitted: string = '';
+  private lastWalkEmitTime: number = 0;
+  private isWalkEntryAnimating: boolean = false;
+
+  constructor(container: HTMLElement, config: SiteConfig, callbacks: EngineCallbacks = {}) {
     this.container = container;
+    this.config = config;
+    this.rooms = config.rooms;
     this.callbacks = callbacks;
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2(-999, -999);
@@ -52,12 +83,12 @@ export class Engine {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
-    // 1. Scene & Space Backdrop (Deep space with warm cosmic nebula glow)
+    // 1. Scene & Space Backdrop
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x060c18);
     this.scene.fog = new THREE.FogExp2(0x060c18, 0.008);
 
-    // 2. Camera - Framed for majestic side profile as in the reference art
+    // 2. Camera
     this.camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 1000);
     this.camera.position.set(0, 3.5, 34);
 
@@ -80,60 +111,57 @@ export class Engine {
     this.controls.maxDistance = 90;
     this.controls.target.set(0, 1.0, 0);
 
-    // 5. Lighting Setup matching reference art's celestial warmth & rim highlights
-    this.ambientLight = new THREE.AmbientLight(0xe2e8f0, 0.85);
+    // 5. Lighting Setup
+    this.ambientLight = new THREE.AmbientLight(0xe2e8f0, 0.95);
     this.scene.add(this.ambientLight);
 
-    // Warm celestial sun backlight (creates rim light on brain dome and armor spine)
-    this.sunBackLight = new THREE.DirectionalLight(0xffedd5, 2.4);
+    this.sunBackLight = new THREE.DirectionalLight(0xffedd5, 2.2);
     this.sunBackLight.position.set(-18, 12, -22);
     this.scene.add(this.sunBackLight);
 
-    // Primary front-side starship key light
-    this.keyLight = new THREE.DirectionalLight(0xecfeff, 1.8);
+    this.keyLight = new THREE.DirectionalLight(0xecfeff, 1.9);
     this.keyLight.position.set(15, 25, 28);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.width = 2048;
     this.keyLight.shadow.mapSize.height = 2048;
     this.scene.add(this.keyLight);
 
-    // Underbelly fill light (soft cyan reflection)
-    this.bellyLight = new THREE.DirectionalLight(0x0284c7, 0.6);
+    this.bellyLight = new THREE.DirectionalLight(0x0284c7, 0.65);
     this.bellyLight.position.set(0, -15, 10);
     this.scene.add(this.bellyLight);
 
-    // 6. Stars & Cosmic Dust Particles
+    // 6. Stars & Grid
     this.createSpaceStars();
 
-    // Subtle tactical holographic grid at bottom
     this.gridHelper = new THREE.GridHelper(100, 50, 0x0284c7, 0x1e293b);
     this.gridHelper.position.y = -3.5;
     this.scene.add(this.gridHelper);
 
-    // 7. Spaceship Hierarchy
+    // 7. Spaceship Exterior Hierarchy
     this.shipGroup = new THREE.Group();
     this.scene.add(this.shipGroup);
 
-    this.hull = new ShipHull();
+    this.hull = new ShipHull({
+      hullGlbUrl: resolveAssetUrl(config.exterior.hullGlbUrl, config.hosting.assetBaseUrl),
+      conceptImageUrl: resolveAssetUrl(config.exterior.conceptImageUrl, config.hosting.assetBaseUrl),
+      scale: config.exterior.scale,
+      enableConceptOverlay: config.exterior.enableConceptOverlay,
+    });
     this.shipGroup.add(this.hull.group);
 
-    this.roomBuilder = new RoomBuilder();
-    this.shipGroup.add(this.roomBuilder.group);
-
-    // Initialize in Realistic 3D mode by default to match the artwork!
-    this.hull.setRenderMode('3d');
-    this.roomBuilder.setRenderMode('3d');
-
-    // 8. Interior Scene
+    // 8. Interior Scan Scene
     this.interiorManager = new InteriorManager();
     this.scene.add(this.interiorManager.group);
 
-    // 9. Events & Resize
+    // 9. Walkable Deck Scene
+    this.walkthroughDeck = new WalkthroughDeck(config);
+    this.scene.add(this.walkthroughDeck.group);
+
+    // 10. Events & Resize
     this.bindEvents();
     this.setupResizeObserver();
 
-    // Start render loop
-    this.tick();
+    this.tick(0);
   }
 
   private createSpaceStars() {
@@ -142,10 +170,10 @@ export class Engine {
     const colors = new Float32Array(starCount * 3);
 
     const colorPalette = [
-      new THREE.Color(0x38bdf8), // Cyan
-      new THREE.Color(0xfef08a), // Warm sun yellow
-      new THREE.Color(0xc084fc), // Soft nebula purple
-      new THREE.Color(0xffffff)  // Crisp white
+      new THREE.Color(0x38bdf8),
+      new THREE.Color(0xfef08a),
+      new THREE.Color(0xc084fc),
+      new THREE.Color(0xffffff),
     ];
 
     for (let i = 0; i < starCount; i++) {
@@ -168,34 +196,79 @@ export class Engine {
       size: 0.5,
       vertexColors: true,
       transparent: true,
-      opacity: 0.85
+      opacity: 0.85,
     });
     this.starField = new THREE.Points(starsGeom, starsMat);
     this.scene.add(this.starField);
   }
 
+  private handleKeyDown = (e: KeyboardEvent) => {
+    if (this.viewMode !== 'walkthrough') return;
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    this.pressedKeys.add(e.code);
+  };
+
+  private handleKeyUp = (e: KeyboardEvent) => {
+    this.pressedKeys.delete(e.code);
+  };
+
   private bindEvents() {
     const el = this.renderer.domElement;
 
-    el.addEventListener('click', (e) => {
-      if (this.isInteriorView) return;
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
 
-      const rect = el.getBoundingClientRect();
-      this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    el.addEventListener('pointerdown', (e) => {
+      if (this.viewMode !== 'walkthrough') return;
+      this.isDraggingWalk = true;
+      this.dragMoved = false;
+      this.dragStartPos = { x: e.clientX, y: e.clientY };
+    });
 
-      this.raycaster.setFromCamera(this.pointer, this.camera);
-      const meshes = Object.values(this.roomBuilder.roomMeshes);
-      const intersects = this.raycaster.intersectObjects(meshes, false);
+    window.addEventListener('pointermove', (e) => {
+      if (this.viewMode !== 'walkthrough' || !this.isDraggingWalk || this.isWalkEntryAnimating) return;
+      const dx = e.clientX - this.dragStartPos.x;
+      const dy = e.clientY - this.dragStartPos.y;
+      if (Math.hypot(dx, dy) > 4) {
+        this.dragMoved = true;
+      }
+      this.dragStartPos = { x: e.clientX, y: e.clientY };
 
-      if (intersects.length > 0) {
-        const hit = intersects[0];
-        const key = hit.object.userData.roomKey;
-        if (key && this.callbacks.onRoomSelect) {
-          this.callbacks.onRoomSelect(key);
+      this.walkYaw -= dx * 0.0045;
+      this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - dy * 0.0035, -0.75, 0.75);
+      this.applyWalkCameraRotation();
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (this.viewMode === 'walkthrough' && this.isDraggingWalk) {
+        this.isDraggingWalk = false;
+        if (!this.dragMoved && !this.isWalkEntryAnimating && e.target === el) {
+          this.handleWalkFloorClick(e.clientX, e.clientY);
         }
       }
     });
+  }
+
+  private handleWalkFloorClick(clientX: number, clientY: number) {
+    const el = this.renderer.domElement;
+    const rect = el.getBoundingClientRect();
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(this.walkthroughDeck.floorMeshes, false);
+    if (hits.length > 0) {
+      const pt = hits[0].point;
+      if (this.walkthroughDeck.isPointWalkable(pt.x, pt.z, 0.25)) {
+        this.walkTarget = new THREE.Vector2(pt.x, pt.z);
+      }
+    }
+  }
+
+  private applyWalkCameraRotation() {
+    const euler = new THREE.Euler(this.walkPitch, this.walkYaw, 0, 'YXZ');
+    this.camera.quaternion.setFromEuler(euler);
   }
 
   private setupResizeObserver() {
@@ -214,105 +287,275 @@ export class Engine {
 
   public selectRoom(key: string | null) {
     this.selectedRoomKey = key;
-    this.roomBuilder.highlightRoom(key, this.currentRenderMode);
 
-    if (key && this.roomBuilder.roomMeshes[key]) {
-      const roomMesh = this.roomBuilder.roomMeshes[key];
-      const targetPos = roomMesh.position.clone();
+    if (key && this.rooms[key] && this.viewMode === 'exterior') {
+      const room = this.rooms[key];
+      const targetPos = new THREE.Vector3(room.pos.x, room.pos.y, room.pos.z).applyMatrix4(
+        this.shipGroup.matrixWorld
+      );
 
       gsap.to(this.controls.target, {
         x: targetPos.x,
         y: targetPos.y,
         z: targetPos.z,
         duration: 1.0,
-        ease: 'power2.out'
+        ease: 'power2.out',
       });
     }
   }
 
-  public setRenderMode(mode: RenderMode) {
-    this.currentRenderMode = mode;
-    this.hull.setRenderMode(mode);
-    this.roomBuilder.setRenderMode(mode);
-    this.roomBuilder.highlightRoom(this.selectedRoomKey, mode);
+  public updateConfig(nextConfig: SiteConfig) {
+    this.config = nextConfig;
+    this.rooms = nextConfig.rooms;
+    this.walkthroughDeck.rebuild(nextConfig);
+
+    if (this.selectedRoomKey && !this.rooms[this.selectedRoomKey]) {
+      this.selectedRoomKey = null;
+    }
+    this.hull.setConceptOverlay(nextConfig.exterior.enableConceptOverlay);
+    if (nextConfig.exterior.scale && Number.isFinite(nextConfig.exterior.scale)) {
+      this.hull.group.scale.setScalar(nextConfig.exterior.scale);
+    }
   }
 
-  public enterRoomInterior(key: string) {
-    const room = ROOMS_DATA[key];
-    if (!room) return;
+  // =========================================================================
+  // WALKTHROUGH MODE (ENTER THROUGH KIÇ DOOR & EXPLORE ALL 11 ROOMS)
+  // =========================================================================
+  public enterWalkthroughFromDoor() {
+    gsap.killTweensOf(this.camera.position);
+    gsap.killTweensOf(this.controls.target);
 
-    this.isInteriorView = true;
-    this.selectedRoomKey = key;
+    this.viewMode = 'walkthrough';
     this.shipGroup.visible = false;
+    this.interiorManager.clear();
+    this.walkthroughDeck.group.visible = true;
+    this.gridHelper.visible = false;
+    if (this.starField) this.starField.visible = true;
+    this.scene.background = new THREE.Color(0x050a14);
+    this.scene.fog = new THREE.FogExp2(0x050a14, 0.004);
+    this.controls.enabled = false;
+    this.walkTarget = null;
+    this.pressedKeys.clear();
 
-    this.interiorManager.buildRoomInterior(room);
+    const seq = this.walkthroughDeck.getEntranceSequence();
+    this.walkYaw = seq.yaw;
+    this.walkPitch = -0.02;
+    this.camera.position.set(seq.startX, EYE_HEIGHT, seq.startZ);
+    this.applyWalkCameraRotation();
+    this.camera.fov = 64;
+    this.camera.updateProjectionMatrix();
+
+    this.isWalkEntryAnimating = true;
+    gsap.to(this.camera.position, {
+      x: seq.endX,
+      y: EYE_HEIGHT,
+      z: seq.endZ,
+      duration: 1.5,
+      ease: 'power2.inOut',
+      onComplete: () => {
+        this.isWalkEntryAnimating = false;
+        this.emitWalkthroughState(true);
+      },
+    });
+    this.emitWalkthroughState(true);
+  }
+
+  public teleportWalkthroughToRoom(roomKey: string) {
+    const spawn = this.walkthroughDeck.getRoomSpawn(roomKey);
+    if (!spawn) return;
+
+    if (this.viewMode !== 'walkthrough') {
+      this.viewMode = 'walkthrough';
+      this.shipGroup.visible = false;
+      this.interiorManager.clear();
+      this.walkthroughDeck.group.visible = true;
+      this.gridHelper.visible = false;
+      if (this.starField) this.starField.visible = true;
+      this.scene.background = new THREE.Color(0x050a14);
+      this.scene.fog = new THREE.FogExp2(0x050a14, 0.004);
+      this.controls.enabled = false;
+      this.camera.fov = 64;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.walkTarget = null;
+    this.walkYaw = spawn.yaw;
+    this.walkPitch = -0.04;
+    this.applyWalkCameraRotation();
 
     gsap.to(this.camera.position, {
-      x: 0,
-      y: 2,
-      z: 5.5,
-      duration: 1.5,
-      ease: 'power2.inOut'
-    });
-    gsap.to(this.controls.target, {
-      x: 0,
-      y: 1.2,
-      z: 0,
-      duration: 1.5,
-      ease: 'power2.inOut'
+      x: spawn.x,
+      y: EYE_HEIGHT,
+      z: spawn.z,
+      duration: 0.75,
+      ease: 'power2.out',
+      onComplete: () => this.emitWalkthroughState(true),
     });
   }
 
-  public exitRoomInterior() {
-    this.isInteriorView = false;
-    this.interiorManager.clear();
+  public setWalkInput(dir: 'forward' | 'backward' | 'left' | 'right', active: boolean) {
+    this.dpadState[dir] = active;
+    if (active) this.walkTarget = null;
+  }
+
+  public exitWalkthrough() {
+    this.isWalkEntryAnimating = false;
+    this.walkTarget = null;
+    this.pressedKeys.clear();
+    this.dpadState = { forward: false, backward: false, left: false, right: false };
+    this.walkthroughDeck.group.visible = false;
+
+    this.viewMode = 'exterior';
     this.shipGroup.visible = true;
+    this.gridHelper.visible = true;
+    this.controls.enabled = true;
+    this.controls.minDistance = 5;
+    this.controls.maxDistance = 90;
+    this.controls.maxPolarAngle = Math.PI / 1.85;
+    this.camera.fov = 42;
+    this.camera.updateProjectionMatrix();
+    this.setTheme(this.currentTheme);
     this.resetCameraView();
   }
 
-  /**
-   * Smoothly animates camera back to the side profile concept view
-   */
+  private emitWalkthroughState(force = false) {
+    if (!this.callbacks.onWalkthroughStateChange) return;
+    const zone = this.walkthroughDeck.detectCurrentZone(this.camera.position.x, this.camera.position.z);
+    const zoneKey = zone?.key || '';
+    const now = performance.now();
+    if (!force && zoneKey === this.lastZoneEmitted && now - this.lastWalkEmitTime < 120) {
+      return;
+    }
+    this.lastZoneEmitted = zoneKey;
+    this.lastWalkEmitTime = now;
+
+    const bp = this.walkthroughDeck.toBlueprintCoords(this.camera.position.x, this.camera.position.z);
+    this.callbacks.onWalkthroughStateChange({
+      x: bp.x,
+      z: bp.z,
+      yaw: this.walkYaw,
+      currentZoneKey: zone?.key || null,
+      currentZoneLabel: zone?.label || null,
+      isRoom: zone?.isRoom || false,
+    });
+  }
+
+  // =========================================================================
+  // INTERIOR SCAN VIEWER (GLB + DRACO, 360 PANORAMA, EMBED, PROCEDURAL)
+  // =========================================================================
+  public enterRoomInterior(key: string) {
+    const room = this.rooms[key];
+    if (!room) return;
+
+    gsap.killTweensOf(this.camera.position);
+    gsap.killTweensOf(this.controls.target);
+
+    this.viewMode = 'scan';
+    this.selectedRoomKey = key;
+    this.shipGroup.visible = false;
+    this.walkthroughDeck.group.visible = false;
+    this.gridHelper.visible = false;
+
+    const mode = this.interiorManager.buildRoomInterior(
+      room,
+      this.config.hosting.assetBaseUrl,
+      this.callbacks.onScanStatusChange
+    );
+
+    if (mode === 'embed') {
+      this.controls.enabled = false;
+      return;
+    }
+
+    this.controls.enabled = true;
+
+    if (mode === 'panorama360') {
+      this.camera.fov = 72;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(0, 0, 0.12);
+      this.controls.target.set(0, 0, 0);
+      this.controls.minDistance = 0.05;
+      this.controls.maxDistance = 2.0;
+      this.controls.maxPolarAngle = Math.PI;
+      this.controls.update();
+    } else {
+      this.camera.fov = 48;
+      this.camera.updateProjectionMatrix();
+      this.controls.minDistance = 1.5;
+      this.controls.maxDistance = 24;
+      this.controls.maxPolarAngle = Math.PI / 1.85;
+      gsap.to(this.camera.position, {
+        x: 0,
+        y: 2.8,
+        z: 8.2,
+        duration: 1.1,
+        ease: 'power2.inOut',
+      });
+      gsap.to(this.controls.target, {
+        x: 0,
+        y: 1.4,
+        z: 0,
+        duration: 1.1,
+        ease: 'power2.inOut',
+      });
+    }
+  }
+
+  public exitRoomInterior(returnToWalkthrough = false) {
+    this.interiorManager.clear();
+
+    if (returnToWalkthrough && this.selectedRoomKey) {
+      this.teleportWalkthroughToRoom(this.selectedRoomKey);
+      return;
+    }
+
+    this.viewMode = 'exterior';
+    this.shipGroup.visible = true;
+    this.gridHelper.visible = true;
+    this.controls.enabled = true;
+    this.controls.minDistance = 5;
+    this.controls.maxDistance = 90;
+    this.controls.maxPolarAngle = Math.PI / 1.85;
+    this.camera.fov = 42;
+    this.camera.updateProjectionMatrix();
+    this.setTheme(this.currentTheme);
+    this.resetCameraView();
+  }
+
   public resetCameraView() {
     gsap.to(this.camera.position, {
       x: 0,
       y: 3.5,
       z: 34,
       duration: 1.2,
-      ease: 'power2.out'
+      ease: 'power2.out',
     });
     gsap.to(this.controls.target, {
       x: 0,
       y: 1.0,
       z: 0,
       duration: 1.2,
-      ease: 'power2.out'
+      ease: 'power2.out',
     });
   }
 
-  /**
-   * Concept Art Profile View (matches illustration exactly)
-   */
   public setConceptProfileView() {
     gsap.to(this.camera.position, {
       x: -0.5,
       y: 1.6,
       z: 32,
       duration: 1.2,
-      ease: 'power2.out'
+      ease: 'power2.out',
     });
     gsap.to(this.controls.target, {
       x: -0.5,
       y: 1.0,
       z: 0,
       duration: 1.2,
-      ease: 'power2.out'
+      ease: 'power2.out',
     });
   }
 
-  /**
-   * Concept Overlay Layer toggle
-   */
   public toggleConceptOverlay(): boolean {
     return this.hull.toggleConceptOverlay();
   }
@@ -324,7 +567,7 @@ export class Engine {
   private updateHotspotPositions() {
     if (!this.callbacks.onHotspotsUpdate) return;
 
-    if (this.isInteriorView) {
+    if (this.viewMode !== 'exterior') {
       this.callbacks.onHotspotsUpdate([]);
       return;
     }
@@ -334,12 +577,12 @@ export class Engine {
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
 
-    Object.keys(ROOMS_DATA).forEach((key) => {
-      const mesh = this.roomBuilder.roomMeshes[key];
-      if (!mesh) return;
+    Object.keys(this.rooms).forEach((key) => {
+      const room = this.rooms[key];
+      if (!room || room.visible === false) return;
 
-      mesh.getWorldPosition(tempV);
-      tempV.y += ROOMS_DATA[key].size.y / 2 + 0.6;
+      tempV.set(room.pos.x, room.pos.y + room.size.y / 2 + 0.6, room.pos.z);
+      tempV.applyMatrix4(this.shipGroup.matrixWorld);
       tempV.project(this.camera);
 
       const x = (tempV.x * 0.5 + 0.5) * width;
@@ -349,7 +592,7 @@ export class Engine {
         key,
         x,
         y,
-        visible: tempV.z <= 1
+        visible: tempV.z <= 1,
       });
     });
 
@@ -360,14 +603,13 @@ export class Engine {
     this.currentTheme = theme;
 
     if (theme === 'light') {
-      // Orbital Drydock Pristine Daylight Setting
       this.scene.background = new THREE.Color(0xe2e8f0);
       this.scene.fog = new THREE.FogExp2(0xe2e8f0, 0.005);
       if (this.starField) this.starField.visible = false;
 
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0xffffff);
-        this.ambientLight.intensity = 1.35;
+        this.ambientLight.intensity = 1.45;
       }
       if (this.sunBackLight) {
         this.sunBackLight.color.setHex(0xfff7ed);
@@ -386,26 +628,25 @@ export class Engine {
       }
       this.renderer.toneMappingExposure = 1.05;
     } else {
-      // Deep Cosmic Nebula Setting
       this.scene.background = new THREE.Color(0x060c18);
       this.scene.fog = new THREE.FogExp2(0x060c18, 0.008);
       if (this.starField) this.starField.visible = true;
 
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0xe2e8f0);
-        this.ambientLight.intensity = 0.85;
+        this.ambientLight.intensity = 0.95;
       }
       if (this.sunBackLight) {
         this.sunBackLight.color.setHex(0xffedd5);
-        this.sunBackLight.intensity = 2.4;
+        this.sunBackLight.intensity = 2.2;
       }
       if (this.keyLight) {
         this.keyLight.color.setHex(0xecfeff);
-        this.keyLight.intensity = 1.8;
+        this.keyLight.intensity = 1.9;
       }
       if (this.bellyLight) {
         this.bellyLight.color.setHex(0x0284c7);
-        this.bellyLight.intensity = 0.6;
+        this.bellyLight.intensity = 0.65;
       }
       if (this.gridHelper) {
         (this.gridHelper.material as THREE.Material).opacity = 0.45;
@@ -418,13 +659,94 @@ export class Engine {
     }
   }
 
+  private updateWalkthroughMovement(dt: number) {
+    if (this.viewMode !== 'walkthrough' || this.isWalkEntryAnimating) return;
+
+    const speed = 5.6;
+    let moveForward = 0;
+    let moveRight = 0;
+
+    if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp') || this.dpadState.forward) {
+      moveForward += 1;
+    }
+    if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown') || this.dpadState.backward) {
+      moveForward -= 1;
+    }
+    if (this.pressedKeys.has('KeyD') || this.pressedKeys.has('ArrowRight') || this.dpadState.right) {
+      moveRight += 1;
+    }
+    if (this.pressedKeys.has('KeyA') || this.pressedKeys.has('ArrowLeft') || this.dpadState.left) {
+      moveRight -= 1;
+    }
+
+    let moved = false;
+
+    if (moveForward !== 0 || moveRight !== 0) {
+      this.walkTarget = null;
+      const forwardX = -Math.sin(this.walkYaw);
+      const forwardZ = -Math.cos(this.walkYaw);
+      const rightX = Math.cos(this.walkYaw);
+      const rightZ = -Math.sin(this.walkYaw);
+
+      let dx = forwardX * moveForward + rightX * moveRight;
+      let dz = forwardZ * moveForward + rightZ * moveRight;
+      const len = Math.hypot(dx, dz) || 1;
+      dx = (dx / len) * speed * dt;
+      dz = (dz / len) * speed * dt;
+
+      const clamped = this.walkthroughDeck.clampMove(
+        this.camera.position.x,
+        this.camera.position.z,
+        this.camera.position.x + dx,
+        this.camera.position.z + dz
+      );
+      if (clamped.x !== this.camera.position.x || clamped.z !== this.camera.position.z) {
+        this.camera.position.x = clamped.x;
+        this.camera.position.z = clamped.z;
+        moved = true;
+      }
+    } else if (this.walkTarget) {
+      const dx = this.walkTarget.x - this.camera.position.x;
+      const dz = this.walkTarget.y - this.camera.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.2) {
+        this.walkTarget = null;
+      } else {
+        const step = Math.min(dist, speed * dt);
+        const clamped = this.walkthroughDeck.clampMove(
+          this.camera.position.x,
+          this.camera.position.z,
+          this.camera.position.x + (dx / dist) * step,
+          this.camera.position.z + (dz / dist) * step
+        );
+        if (clamped.x === this.camera.position.x && clamped.z === this.camera.position.z) {
+          this.walkTarget = null;
+        } else {
+          this.camera.position.x = clamped.x;
+          this.camera.position.z = clamped.z;
+          moved = true;
+        }
+      }
+    }
+
+    if (moved) {
+      this.emitWalkthroughState(false);
+    }
+  }
+
   private tick = (time: number = 0) => {
     if (!this.isRunning) return;
 
-    this.controls.update();
+    const dt = this.lastTickTime ? Math.min(0.05, (time - this.lastTickTime) / 1000) : 0.016;
+    this.lastTickTime = time;
 
-    // Gentle ship floating when in exterior view and no room is locked
-    if (this.shipGroup && !this.isInteriorView && !this.selectedRoomKey) {
+    if (this.viewMode === 'walkthrough') {
+      this.updateWalkthroughMovement(dt);
+    } else if (this.controls.enabled) {
+      this.controls.update();
+    }
+
+    if (this.shipGroup && this.viewMode === 'exterior' && !this.selectedRoomKey) {
       this.shipGroup.rotation.y = Math.sin(time * 0.0003) * 0.04;
       this.shipGroup.position.y = Math.sin(time * 0.0008) * 0.18;
     }
@@ -442,10 +764,15 @@ export class Engine {
     this.isRunning = false;
     cancelAnimationFrame(this.animationFrameId);
 
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
     }
 
+    this.walkthroughDeck.dispose();
+    this.interiorManager.clear();
     this.controls.dispose();
     this.renderer.dispose();
 
