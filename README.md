@@ -33,3 +33,7 @@ npm run build
 
 - Tarayıcıda `#/dashboard` adresine gidin (örn. `http://localhost:3000/#/dashboard`) veya üst menüdeki **YÖNETİM** butonuna tıklayın.
 - İlk kurulum şifresi ve tüm sunucu/domain yayınlama adımları için [DEPLOYMENT.md](./DEPLOYMENT.md) dosyasına bakın.
+
+## Ekip ve Katkıda Bulunma
+
+- Ortak geliştirme kuralları, branch/PR akışı ve proje klasör haritası için [CONTRIBUTING.md](./CONTRIBUTING.md) dosyasına bakın.
